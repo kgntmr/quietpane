@@ -39,6 +39,9 @@ foreach ($d in 'src', 'assets', 'docs') {
     Copy-Item -LiteralPath (Join-Path $repo $d) -Destination $app -Recurse
 }
 Get-ChildItem -Path $app -Recurse -Filter '*.png' | Where-Object { $_.Name -like 'screenshot*' } | ForEach-Object { Remove-Item -LiteralPath $_.FullName }
+# The README's pictures are for the GitHub page, not the download.
+$pictures = Join-Path $app 'docs\images'
+if (Test-Path -LiteralPath $pictures) { Remove-Item -LiteralPath $pictures -Recurse -Force }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $zip = Join-Path $OutDir 'Quietpane.zip'

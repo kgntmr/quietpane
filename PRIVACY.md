@@ -12,7 +12,7 @@ Contact: **info@komodoworks.com**
 - **Everything it reads stays on your PC.** KomodoWorks never receives it and has no way to see it.
 - **Nothing is sold or shared**, because nothing is collected.
 
-You don't have to take our word for it. See [Verify it yourself](README.md#verify-it-yourself).
+You don't have to take our word for it. See [Verify it yourself](docs/GUIDE.md#verify-it-yourself).
 
 ## What the app looks at on your computer, and why
 

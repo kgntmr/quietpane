@@ -27,7 +27,7 @@ Security fixes go into the latest release. **Only the current release is publish
 - **The copy you run is genuine** ([how to check](#check-that-your-download-is-genuine)), and if you run it from a folder you can write to, nothing running as you has changed it.
 ## How Quietpane uses admin rights
 
-Since 2.1, Quietpane opens with the rights of the account that started it and asks Windows for administrator rights only when a change needs them. This section is for people reviewing the code; the everyday version is [The shield](README.md#the-shield).
+Since 2.1, Quietpane opens with the rights of the account that started it and asks Windows for administrator rights only when a change needs them. This section is for people reviewing the code; the everyday version is [The shield](docs/GUIDE.md#the-shield).
 
 **The rule it is built on:** the ordinary window may describe what you want; the administrator window decides for itself what it trusts and runs. Nothing the ordinary window, another program running as you, or another account on the PC can write is allowed to steer a change made with administrator rights.
 
@@ -51,7 +51,7 @@ Since 2.1, Quietpane opens with the rights of the account that started it and as
 
 **Files of choices.** **Settings > Your choices** and `-Config` read a file that anyone could have written, so it is read as untrusted: at most 256 KB, never through a link, strict JSON with exactly the fields Quietpane writes, and only short lists of Quietpane's own setting ids. An id Quietpane doesn't know is left out and named. In the window, a file only ticks boxes. From the command line, it goes through the same checks as `-Apply`.
 
-**Optional features and Start pins.** Turning on Windows Subsystem for Linux or Windows Sandbox needs administrator rights. It only accepts feature names that are in Quietpane's own lists, and tells Windows never to fetch files online. **Remove all pinned apps from Start** replaces only the asking account's own Start layout file, after checking there is no link on the way. The file it copies in is the blank layout that ships with Quietpane; its SHA256 is in the [README](README.md#verify-it-yourself).
+**Optional features and Start pins.** Turning on Windows Subsystem for Linux or Windows Sandbox needs administrator rights. It only accepts feature names that are in Quietpane's own lists, and tells Windows never to fetch files online. **Remove all pinned apps from Start** replaces only the asking account's own Start layout file, after checking there is no link on the way. The file it copies in is the blank layout that ships with Quietpane; its SHA256 is in the [README](docs/GUIDE.md#verify-it-yourself).
 
 **Where it keeps things.**
 - `%LOCALAPPDATA%\Quietpane`: your settings, notes, "Leave it for now" choices and restore points for changes made with your own rights. Only the ordinary window replays those restore points. Before writing there, the administrator window checks the folder and file aren't links or junctions and writes through a temporary file.
@@ -84,7 +84,7 @@ Internal engineering reviews of security-sensitive releases, carried out by the 
 - The only official source is **[github.com/kgntmr/quietpane](https://github.com/kgntmr/quietpane)**, published by KomodoWorks ([komodoworks.com](https://www.komodoworks.com)).
 - Right now Quietpane is **only** distributed as plain-text PowerShell scripts in `Quietpane.zip`. **There is no `.exe` version.** Treat any `.exe`, installer or "cracked/pro" version claiming to be Quietpane as fake. If that ever changes, it will be announced here and in the [Code Signing Policy](README.md#code-signing-policy) first.
 - Quietpane only ever copies itself to one place, `C:\Program Files\Quietpane`, and only when you add shortcuts or switch on "Start Quietpane when I sign in" in Settings. Program Files is used because ordinary programs can't change it, which matters for something that can run with administrator rights. A Quietpane copy anywhere else, or one you never asked for, isn't ours.
-- Because everything is plain text, you can read every line before running it. See [Verify it yourself](README.md#verify-it-yourself).
+- Because everything is plain text, you can read every line before running it. See [Verify it yourself](docs/GUIDE.md#verify-it-yourself).
 - The ZIP is built with [`tools/build-release.ps1`](tools/build-release.ps1) and contains the app's files from this repository, unchanged (the tests and build tools are left out). Nothing in it is pre-compiled, and nothing is added.
 
 ## Check that your download is genuine
@@ -104,7 +104,7 @@ You're welcome to, and it's a reasonable thing to do before running anything wit
 - **A few engines may flag it, and that doesn't mean it's infected.** Quietpane switches off telemetry services, edits the hosts file and changes startup entries. Those are exactly the actions some scanners score as "riskware", "HackTool" or "PUA" on sight, because malware does them too - the difference is consent, and a scanner can't see consent. A handful of heuristic hits on a debloat script is ordinary; a broad consensus across the big engines would not be, and we'd want to hear about it.
 - **Scan the scripts, not just the ZIP.** The files inside are what actually run. Right-click the extracted folder and choose **Scan with Microsoft Defender**, or upload `Quietpane.zip` to a service such as [VirusTotal](https://www.virustotal.com), which unpacks it and reports each file.
 
-Because it's all plain text, the strongest check isn't a scanner at all - it's reading it. [Verify it yourself](README.md#verify-it-yourself) walks through it in four steps, including confirming that the app makes no network connections of any kind.
+Because it's all plain text, the strongest check isn't a scanner at all - it's reading it. [Verify it yourself](docs/GUIDE.md#verify-it-yourself) walks through it in four steps, including confirming that the app makes no network connections of any kind.
 
 ## If your antivirus or Windows blocked it
 
@@ -118,7 +118,7 @@ Quietpane is **not signed yet**, it can ask for administrator rights, and it cha
 
 **Never add an exception or turn your protection off because of Quietpane.** If you can't run it with your protection on, don't weaken that protection for Quietpane. A future signed release would change some of these Windows trust checks, but there is no active signing certificate today.
 
-**Check the download first.** Compare its SHA256 with the release page ([how](#check-that-your-download-is-genuine)); if you like, read the code ([Verify it yourself](README.md#verify-it-yourself)).
+**Check the download first.** Compare its SHA256 with the release page ([how](#check-that-your-download-is-genuine)); if you like, read the code ([Verify it yourself](docs/GUIDE.md#verify-it-yourself)).
 
 **Report a false positive.** Every antivirus has a form for this - search for your antivirus's name and "false positive". Attach `Quietpane.zip` from the [release page](https://github.com/kgntmr/quietpane/releases/latest), say it was flagged wrongly, and link to [the source](https://github.com/kgntmr/quietpane). For Microsoft Defender, use the [Microsoft file submission page](https://www.microsoft.com/en-us/wdsi/filesubmission). It helps us if you [tell us](mailto:info@komodoworks.com) which antivirus it was, and the name it gave.
 
@@ -132,4 +132,4 @@ Quietpane is **not signed yet**, it can ask for administrator rights, and it cha
 
 4. Keep a note of the vendor, the detection name and the reply. Code is never changed to hide from a scanner - if a detection points at something Quietpane genuinely does badly, that gets fixed openly.
 
-**Signing would improve publisher identity and Windows trust signals.** Quietpane currently has no signing certificate. Its September 2026 [SignPath Foundation](README.md#code-signing-policy) application was not approved at this stage because the project does not yet show enough external public-trust and visibility signals. A CI-backed release workflow is now present for future tags, but as of 3 October 2026 Actions jobs are failing before any workflow steps start, so that path has not yet produced a verified public release or a functioning signing path.
+**Signing would improve publisher identity and Windows trust signals.** Quietpane currently has no signing certificate. Its September 2026 [SignPath Foundation](README.md#code-signing-policy) application was not approved at this stage because the project does not yet show enough external public-trust and visibility signals. Releases are now built from their version tag by GitHub Actions - v2.3.1 was, with its SHA256 and a provenance record attached - but there is still no functioning signing path.
