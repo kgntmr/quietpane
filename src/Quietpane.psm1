@@ -4086,6 +4086,8 @@ function Invoke-QpCatalogItems {
                 if ($item.RestartsExplorer -and @($script:Outcomes | Select-Object -Skip $before | Where-Object { $_.Result -eq 'Changed' }).Count) { $explorer = $true }
             }
         } finally { if ($own) { Stop-QpSession } }
+        # A batch that holds this one (Apply on every page) reports it once, at its end.
+        if ($explorer) { $script:BatchExplorerRestart = $true }
         if ($Preview) { Write-QpLog 'Preview finished. Nothing was changed.' 'OK' }
         elseif ($top) { Get-QpOutcomeSummary | Add-Member -NotePropertyName ExplorerRestart -NotePropertyValue $explorer -PassThru }
     } finally { Exit-QpBatch }
@@ -7681,6 +7683,47 @@ function Invoke-QpRecommended {
     } finally { Exit-QpBatch }
 }
 
+function Invoke-QpSelection {
+    <#
+        Apply selected in the window: what is ticked on every page, in ONE restore point, so one Undo puts
+        every setting back (removed Store apps come back from the Store; cleared files are in the Recycle
+        Bin). The catalog settings are checked as one batch before the first change; each page's own call
+        then checks its part again and joins the same restore point. Returns one summary for all of it.
+    #>
+    param([string[]]$Privacy, [string[]]$Devices, [string[]]$Extensions, [string[]]$Customize, [string[]]$Vendors,
+        [string[]]$Startup, [string[]]$Apps, [string[]]$Cleanup, [string[]]$PermanentDeleteIds, [object[]]$ExpectedFindings, [switch]$Preview)
+    # An empty list can arrive as $null, and @($null).Count is 1 - so count real entries only.
+    $Privacy = @($Privacy | Where-Object { $_ }); $Devices = @($Devices | Where-Object { $_ }); $Extensions = @($Extensions | Where-Object { $_ })
+    $Customize = @($Customize | Where-Object { $_ }); $Vendors = @($Vendors | Where-Object { $_ }); $Startup = @($Startup | Where-Object { $_ })
+    $Apps = @($Apps | Where-Object { $_ }); $Cleanup = @($Cleanup | Where-Object { $_ })
+    $top = Enter-QpBatch
+    $script:BatchExplorerRestart = $false
+    try {
+        $own = $false
+        if (-not $Preview) {
+            $items = @(@((Get-QpCatalog privacy).Items | Where-Object { $Privacy -contains $_.Id }) + @((Get-QpCatalog customize).Items | Where-Object { $Customize -contains $_.Id }) | Where-Object { $_ -and (Test-QpItemOnThisBuild $_) })
+            $ops = @()
+            foreach ($i in $items) { $ops += @(Get-QpActionOperations $i.Actions -Item $i.Id) }
+            foreach ($v in (Get-QpCatalog vendors).Vendors) {
+                foreach ($i in @($v.Items | Where-Object { $Vendors -contains $_.Id })) { $ops += @(Get-QpActionOperations @($i.Actions | Where-Object { -not ($_.Name -and (Test-QpNeverTouch $_.Name)) }) -Item $i.Id) }
+            }
+            if (-not (Invoke-QpPreflight $ops)) { if ($top) { Get-QpOutcomeSummary }; return }
+            if (-not $script:Session) { Start-QpSession 'apply'; $own = $true }
+        }
+        try {
+            if ($Privacy.Count) { $null = Invoke-QpPrivacy -Ids $Privacy -Preview:$Preview }
+            if ($Devices.Count) { $null = Invoke-QpDeviceAccess -Ids $Devices -Preview:$Preview }
+            if ($Extensions.Count) { $null = Invoke-QpExtension -Ids $Extensions -Preview:$Preview }
+            if ($Customize.Count) { $null = Invoke-QpCustomize -Ids $Customize -Preview:$Preview }
+            if ($Vendors.Count) { $null = Invoke-QpVendor -Ids $Vendors -Preview:$Preview }
+            if ($Startup.Count) { $null = Invoke-QpStartup -Ids $Startup -Preview:$Preview }
+            if ($Apps.Count) { $null = Invoke-QpUninstallApplication -Ids $Apps -Preview:$Preview }
+            if ($Cleanup.Count) { $null = Invoke-QpStorageCleanup -FindingIds $Cleanup -Preview:$Preview -PermanentDeleteIds @($PermanentDeleteIds | Where-Object { $_ }) -ExpectedFindings @($ExpectedFindings | Where-Object { $_ }) }
+        } finally { if ($own) { Stop-QpSession } }
+        if ($top -and -not $Preview) { Get-QpOutcomeSummary | Add-Member -NotePropertyName ExplorerRestart -NotePropertyValue ([bool]$script:BatchExplorerRestart) -PassThru }
+    } finally { Exit-QpBatch }
+}
+
 #endregion
 
 #region ---------------------------------------------------------------- threats (Defender first, heuristics labelled)
@@ -9245,6 +9288,8 @@ $script:PendingIds = @('apply', 'oneclick', 'undo', 'quarantine', 'shortcut', 's
 $script:TickListsByTab = @{
     privacy = @('privacy', 'devices', 'extensions'); vendors = @('vendors', 'junk')
     apps = @('startup', 'apps', 'deprovision'); customize = @('customize'); cleanup = @('cleanup')
+    # Not a tab: what Apply selected carries, from every page (the junk list has its own button).
+    apply = @('privacy', 'devices', 'extensions', 'vendors', 'startup', 'apps', 'deprovision', 'customize', 'cleanup')
 }
 # \A and \z, never ^ and $: in .NET, $ also matches just before a final newline, which would let
 # "apply" followed by a line break through.
@@ -9336,12 +9381,14 @@ function Test-QpElevationArguments {
     $sid = ''
     if ($ForUser -and $ForUser -cmatch $script:ElevationArgRules.ForUser) { try { $sid = (New-Object Security.Principal.SecurityIdentifier($ForUser)).Value } catch { $sid = '' } }
     $tabKey = if ($Tab -and $script:TabKeys -ccontains $Tab) { $Tab } else { 'home' }
-    $ticks = ConvertFrom-QpTickList -Text $Tick -Tab $tabKey
+    $pendingId = if ($Pending -and $script:PendingIds -ccontains $Pending) { $Pending } else { '' }
+    # Apply selected covers every page, so its ticks may come from any page's lists; anything else, only this tab's.
+    $ticks = ConvertFrom-QpTickList -Text $Tick -Tab $(if ($pendingId -ceq 'apply') { 'apply' } else { $tabKey })
     [pscustomobject]@{
         RequesterSid = $sid
         Tab = $tabKey
         Ticks = @($ticks.Pairs); Dropped = $ticks.Dropped
-        Pending = $(if ($Pending -and $script:PendingIds -ccontains $Pending) { $Pending } else { '' })
+        Pending = $pendingId
     }
 }
 
@@ -9686,6 +9733,6 @@ Export-ModuleMember -Function Get-QpInfo, Set-QpLogSink, Write-QpLog, Test-QpAdm
     Get-QpQuarantineRoot, Get-QpLegacyQuarantine, Copy-QpFileFresh, Read-QpQuarantineItem, Get-QpVsCodeSettingsPath, Test-QpActionApplied,
     ConvertTo-QpArgumentString, ConvertTo-QpTickList, ConvertFrom-QpTickList, Test-QpElevationArguments, Test-QpSafeScriptPath,
     Invoke-QpQuarantine, Get-QpQuarantineItems, Restore-QpQuarantineItem, Remove-QpQuarantineItem, Test-QpProtectedPath, Test-QpFindingStillTrue,
-    Get-QpRecommendedPlan, Invoke-QpRecommended,
+    Get-QpRecommendedPlan, Invoke-QpRecommended, Invoke-QpSelection,
     Invoke-QpAudit,
     ConvertTo-QpChoicesText, Save-QpChoices, Read-QpChoices, Invoke-QpCommandLine

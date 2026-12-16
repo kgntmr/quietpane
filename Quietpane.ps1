@@ -795,6 +795,8 @@ function Set-NavOpen([bool]$Open) {
     if ($script:NavPane) {
         $script:NavPane.BorderThickness = if ($Open) { Get-Thick '0,0,1,0' } else { Get-Thick '0' }
         $script:NavPane.Effect = if ($Open) { $script:NavShadow } else { $null }
+        # Closed, it is exactly its column: an icon's own measure never spills a fraction over the page.
+        $script:NavPane.Width = if ($Open) { [double]::NaN } else { 64 }
     }
 }
 
@@ -2345,10 +2347,13 @@ function Get-TickedPairs([string[]]$Lists) {
     return ,$pairs
 }
 
+# Apply selected covers every page: these are the lists it reads, wherever you are.
+$script:ApplyLists = @('privacy', 'devices', 'extensions', 'customize', 'vendors', 'startup', 'apps', 'cleanup')
+
 function Get-ApplyNeedsAdmin {
-    <# Whether pressing Apply on this tab, with these ticks, needs administrator rights. #>
-    foreach ($k in @(Get-TabOptionKeys)) { foreach ($o in @($script:Options[$k])) { if ($o.CheckBox.IsChecked -and $o.NeedsAdmin) { return $true } } }
-    if ([string]$ui.Tabs.SelectedItem.Tag -eq 'apps' -and $script:DeprovisionCb.IsChecked -and @($script:Options['apps'] | Where-Object { $_.CheckBox.IsChecked }).Count) {
+    <# Whether pressing Apply, with what is ticked on every page, needs administrator rights. #>
+    foreach ($k in $script:ApplyLists) { foreach ($o in @($script:Options[$k])) { if ($o.CheckBox.IsChecked -and $o.NeedsAdmin) { return $true } } }
+    if ($script:DeprovisionCb.IsChecked -and @($script:Options['apps'] | Where-Object { $_.CheckBox.IsChecked }).Count) {
         $p = $script:Policy['deprovision']
         if (-not $p -or $p.NeedsAdmin) { return $true }
     }
@@ -2541,7 +2546,7 @@ function Set-PendingTicks {
     # with its selection silently dropped. Self-tests use their complete made-up state synchronously.
     if ($script:Asked.Tab -eq 'cleanup' -and -not $script:DockerStorageLoaded -and -not $SelfTest) { return }
     $script:PendingTicks = $null
-    $lists = @(switch ($script:Asked.Tab) { 'privacy' { 'privacy', 'devices', 'extensions' } 'vendors' { 'vendors', 'junk' } 'apps' { 'startup', 'apps', 'deprovision' } 'customize' { 'customize' } 'cleanup' { 'cleanup' } })
+    $lists = if ($script:Asked.Pending -eq 'apply') { @($script:ApplyLists) + 'deprovision' } else { @(switch ($script:Asked.Tab) { 'privacy' { 'privacy', 'devices', 'extensions' } 'vendors' { 'vendors', 'junk' } 'apps' { 'startup', 'apps', 'deprovision' } 'customize' { 'customize' } 'cleanup' { 'cleanup' } }) }
     foreach ($k in $lists) {
         if ($k -eq 'junk') { foreach ($j in @($script:JunkBoxes)) { $j.CheckBox.IsChecked = $false } }
         elseif ($k -ne 'deprovision') { foreach ($o in @($script:Options[$k])) { $o.CheckBox.IsChecked = $false } }
@@ -2554,7 +2559,7 @@ function Set-PendingTicks {
         elseif ($lists -contains $pair.List) { $hit = @($script:Options[$pair.List] | Where-Object { [string]$_.Id -ceq $pair.Id })[0] }
         if ($hit) { $hit.CheckBox.IsChecked = $true } else { $dropped++ }
     }
-    if ($dropped) { $ui.LogBox.AppendText(("{0} choice(s) from the other window aren't on this tab now, so they were left unticked." -f $dropped) + [Environment]::NewLine) }
+    if ($dropped) { $ui.LogBox.AppendText(("{0} choice(s) from the other window aren't on screen now, so they were left unticked." -f $dropped) + [Environment]::NewLine) }
     Update-TickCount
 }
 
@@ -2594,10 +2599,10 @@ function Select-Tab([string]$Tag) {
 }
 
 function Update-TickCount {
-    <# The Apply button says how much it is about to do, so nothing is a surprise. #>
+    <# The Apply button says how much it is about to do, on every page, so nothing is a surprise. #>
     try {
         $n = 0
-        foreach ($k in (Get-TabOptionKeys)) { $n += @($script:Options[$k] | Where-Object { $_.CheckBox.IsChecked }).Count }
+        foreach ($k in $script:ApplyLists) { $n += @($script:Options[$k] | Where-Object { $_.CheckBox.IsChecked }).Count }
         Set-ButtonLabel $ui.BtnApply $(if ($n -gt 0) { "Apply $n selected" } else { 'Apply selected' })
     } catch { }
     Update-Shields
@@ -4534,7 +4539,7 @@ $script:RestoreLabels = @{
     'one-click' = 'Quiet my PC now'; 'privacy' = 'Privacy settings'; 'brands' = 'Brand extras'
     'apps' = 'Apps removed'; 'startup' = 'Startup items'; 'cleanup' = 'Clean-up'; 'space' = 'Moved to the Recycle Bin'
     'devices' = 'Camera, microphone and location'; 'shortcuts' = 'Shortcuts'; 'came-back' = 'Switched off again'
-    'personalize' = 'Personalize'; 'command-line' = 'From the command line'
+    'personalize' = 'Personalize'; 'command-line' = 'From the command line'; 'apply' = 'Apply selected'
 }
 function Format-RestoreName([string]$Name) {
     <# "20260921-180721-one-click" reads as "Today 18:07 - Quiet my PC now". #>
@@ -4596,87 +4601,64 @@ function Get-SelectedIds([string]$Key) {
 function Invoke-Selected([bool]$Preview) {
     if (Test-Busy) { return }
     $key = [string]$ui.Tabs.SelectedItem.Tag
-    $ids = Get-SelectedIds $key
-    # The Apps tab holds two lists: startup items and apps to remove. One Apply does both.
-    $startupIds = if ($key -eq 'apps') { @(Get-SelectedIds 'startup') } else { @() }
-    # Likewise the Privacy tab: the settings, the apps allowed to use the camera, microphone or location,
-    # and the browser add-ons.
-    $deviceIds = if ($key -eq 'privacy') { @(Get-SelectedIds 'devices') } else { @() }
-    $addonIds = if ($key -eq 'privacy') { @(Get-SelectedIds 'extensions') } else { @() }
-    if ($ids.Count -eq 0 -and $startupIds.Count -eq 0 -and $deviceIds.Count -eq 0 -and $addonIds.Count -eq 0) { [void][System.Windows.MessageBox]::Show('Pick at least one thing first.', 'Quietpane'); return }
+    # What is ticked on every page, not only this one - one Apply, one restore point.
+    $sel = @{}
+    foreach ($k in $script:ApplyLists) { $sel[$k] = @(Get-SelectedIds $k) }
+    $total = 0; foreach ($k in $script:ApplyLists) { $total += $sel[$k].Count }
+    if ($total -eq 0) { [void][System.Windows.MessageBox]::Show('Pick at least one thing first.', 'Quietpane'); return }
     # Needs administrator rights: Windows' own prompt, then a window with them - nothing is changed here,
-    # not even the parts that wouldn't need them, so one click is one decision.
+    # not even the parts that wouldn't need them, so one click is one decision. Clean-up ticks are carried
+    # to its own page, which is where the window with admin rights can find them again.
     if (-not $Preview -and (Get-ApplyNeedsAdmin)) {
-        $lists = @(Get-TabOptionKeys) + @(if ($key -eq 'apps') { 'deprovision' })
-        if (Request-Elevation 'apply' $key (Get-TickedPairs $lists)) { return }
+        $openOn = if ($sel['cleanup'].Count) { 'cleanup' } else { $key }
+        if (Request-Elevation 'apply' $openOn (Get-TickedPairs (@($script:ApplyLists) + 'deprovision'))) { return }
     }
+    $permanent = @()
+    # Discovery runs in a short-lived worker. Carry only the selected rows' comparison facts
+    # into the action worker; the engine still re-discovers every ID before doing anything.
+    $expected = @($sel['cleanup'] | ForEach-Object { $script:StorageFindingsById[$_] } | Where-Object { $_ })
     if (-not $Preview) {
-        $msg = switch ($key) {
-            'privacy' {
-                $line = "Go ahead with the $($ids.Count + $deviceIds.Count + $addonIds.Count) ticked item(s)?`n`nA restore point is saved first, so you can undo this from the Undo tab."
-                if ($addonIds.Count) { $line += "`n`nFor the $($addonIds.Count) add-on(s): the browser will say an administrator blocked them. That administrator is you, and Undo puts them back." }
-                $line
-            }
-            'apps'    {
-                $parts = @()
-                if ($startupIds.Count) { $parts += "stop $($startupIds.Count) thing(s) starting when you sign in - they still open when you start them, and Undo turns them back on" }
-                if ($ids.Count) { $parts += "remove $($ids.Count) app(s) - the Microsoft Store has them if you want them back" }
-                "Shall I " + ($parts -join ",`nand ") + "?"
-            }
-            'cleanup' { "Apply the selected storage actions?`n`nFiles use the Recycle Bin when they fit. Docker, hibernation and oversized-file effects are stated separately before they run." }
-            default   { "Go ahead with the $($ids.Count) ticked item(s)?`n`nA restore point is saved first, so you can undo this from the Undo tab." }
+        $privacyCount = $sel['privacy'].Count + $sel['devices'].Count + $sel['extensions'].Count
+        $lines = @()
+        if ($privacyCount) { $lines += "  Privacy: $privacyCount" }
+        if ($sel['vendors'].Count) { $lines += "  Telemetry: $($sel['vendors'].Count)" }
+        if ($sel['startup'].Count -or $sel['apps'].Count) {
+            $parts = @()
+            if ($sel['startup'].Count) { $parts += "stop $($sel['startup'].Count) starting at sign-in" }
+            if ($sel['apps'].Count) { $parts += "remove $($sel['apps'].Count) app(s)" }
+            $lines += '  Apps: ' + ($parts -join ', ')
         }
+        if ($sel['customize'].Count) { $lines += "  Personalize: $($sel['customize'].Count)" }
+        if ($sel['cleanup'].Count) { $lines += "  Free up space: $($sel['cleanup'].Count)" }
+        $msg = "Apply what is ticked on every page?`n`n" + ($lines -join "`n") + "`n`nA restore point is saved first, so you can undo the settings from the Undo tab."
+        if ($sel['apps'].Count) { $msg += ' Removed apps come back from the Microsoft Store.' }
+        if ($sel['extensions'].Count) { $msg += "`n`nFor the $($sel['extensions'].Count) add-on(s): the browser will say an administrator blocked them. That administrator is you, and Undo puts them back." }
+        if ($sel['cleanup'].Count) { $msg += "`n`nFiles use the Recycle Bin when they fit. Docker, hibernation and oversized-file effects are stated separately before they run." }
         if ([System.Windows.MessageBox]::Show($msg, 'Quietpane', 'YesNo', 'Question') -ne 'Yes') { return }
+        if ($sel['cleanup'].Count) {
+            $large = @($expected | Where-Object { $_.NeedsPermanentDelete })
+            if ($large.Count) {
+                $list = ($large | ForEach-Object { '  - {0} ({1})' -f $_.Identity, (Format-QpBytes $_.TotalBytes) }) -join "`n"
+                $first = "These selected items cannot fit in the Recycle Bin:`n`n$list`n`nDeleting them is permanent. Continue to a final confirmation?"
+                if ([System.Windows.MessageBox]::Show($first, 'Quietpane - permanent deletion', 'YesNo', 'Warning') -ne 'Yes') { return }
+                $second = "Final confirmation: permanently delete only the exact items listed above?`n`nProtected folders and changed targets will still be refused."
+                if ([System.Windows.MessageBox]::Show($second, 'Quietpane - confirm permanent deletion', 'YesNo', 'Warning') -ne 'Yes') { return }
+                $permanent = @($large | ForEach-Object { $_.Id })
+            }
+            $hib = @($expected | Where-Object { $_.ActionType -eq 'Hibernation' -and $_.Metadata.Enabled })
+            if ($hib.Count -and [System.Windows.MessageBox]::Show('Disabling hibernation frees the shown space, disables Hibernate, and may affect Fast Startup. Continue?', 'Quietpane - hibernation', 'YesNo', 'Warning') -ne 'Yes') { return }
+        }
     }
     $ui.LogBox.AppendText([Environment]::NewLine)
     Set-LogVisible $true   # preview/apply results are shown in the details log
     $after = if ($Preview) { $null } else { { param($r) Show-BatchSummary $r; Update-StateAfterChange } }
     $verb = if ($Preview) { 'Previewing' } else { 'Applying' }
-    switch ($key) {
-        'privacy' {
-            Start-Work -StatusText "$verb privacy changes..." -Params @{ Ids = $ids; Devices = $deviceIds; Addons = $addonIds; Preview = $Preview } -OnDone $after -Work {
-                param($Ids, $Devices, $Addons, $Preview)
-                # An empty list arrives as $null, and @($null).Count is 1 - so count real entries only.
-                $Ids = @($Ids | Where-Object { $_ }); $Devices = @($Devices | Where-Object { $_ }); $Addons = @($Addons | Where-Object { $_ })
-                if ($Ids.Count) { Invoke-QpPrivacy -Ids $Ids -Preview:$Preview }
-                if ($Devices.Count) { Invoke-QpDeviceAccess -Ids $Devices -Preview:$Preview }
-                if ($Addons.Count) { Invoke-QpExtension -Ids $Addons -Preview:$Preview }
-            }
-        }
-        'vendors' { Start-Work -StatusText "$verb brand and hardware changes..." -Params @{ Ids = $ids; Preview = $Preview } -OnDone $after -Work { param($Ids, $Preview) Invoke-QpVendor -Ids $Ids -Preview:$Preview } }
-        'customize' { Start-Work -StatusText "$verb Personalize changes..." -Params @{ Ids = $ids; Preview = $Preview } -OnDone $after -Work { param($Ids, $Preview) Invoke-QpCustomize -Ids $Ids -Preview:$Preview } }
-        'apps'    {
-            Start-Work -StatusText "$verb apps and startup changes..." -Params @{ Ids = $ids; Startup = $startupIds; Preview = $Preview } -OnDone $after -Work {
-                param($Ids, $Startup, $Preview)
-                # An empty list arrives as $null, and @($null).Count is 1 - so count real entries only.
-                $Startup = @($Startup | Where-Object { $_ }); $Ids = @($Ids | Where-Object { $_ })
-                if ($Startup.Count) { Invoke-QpStartup -Ids $Startup -Preview:$Preview }
-                if ($Ids.Count) { Invoke-QpUninstallApplication -Ids $Ids -Preview:$Preview }
-            }
-        }
-        'cleanup' {
-            $permanent = @()
-            # Discovery runs in a short-lived worker. Carry only the selected rows' comparison facts
-            # into the action worker; the engine still re-discovers every ID before doing anything.
-            $expected = @($ids | ForEach-Object { $script:StorageFindingsById[$_] } | Where-Object { $_ })
-            if (-not $Preview) {
-                $large = @($ids | ForEach-Object { $script:StorageFindingsById[$_] } | Where-Object { $_ -and $_.NeedsPermanentDelete })
-                if ($large.Count) {
-                    $list = ($large | ForEach-Object { '  - {0} ({1})' -f $_.Identity, (Format-QpBytes $_.TotalBytes) }) -join "`n"
-                    $first = "These selected items cannot fit in the Recycle Bin:`n`n$list`n`nDeleting them is permanent. Continue to a final confirmation?"
-                    if ([System.Windows.MessageBox]::Show($first, 'Quietpane - permanent deletion', 'YesNo', 'Warning') -ne 'Yes') { return }
-                    $second = "Final confirmation: permanently delete only the exact items listed above?`n`nProtected folders and changed targets will still be refused."
-                    if ([System.Windows.MessageBox]::Show($second, 'Quietpane - confirm permanent deletion', 'YesNo', 'Warning') -ne 'Yes') { return }
-                    $permanent = @($large | ForEach-Object { $_.Id })
-                }
-                $hib = @($ids | ForEach-Object { $script:StorageFindingsById[$_] } | Where-Object { $_.ActionType -eq 'Hibernation' -and $_.Metadata.Enabled })
-                if ($hib.Count -and [System.Windows.MessageBox]::Show('Disabling hibernation frees the shown space, disables Hibernate, and may affect Fast Startup. Continue?', 'Quietpane - hibernation', 'YesNo', 'Warning') -ne 'Yes') { return }
-            }
-            Start-Work -StatusText "$verb storage changes..." -Params @{ Ids = $ids; Preview = $Preview; Permanent = $permanent; Expected = $expected } -OnDone $after -Work {
-                param($Ids, $Preview, $Permanent, $Expected)
-                Invoke-QpStorageCleanup -FindingIds $Ids -Preview:$Preview -PermanentDeleteIds $Permanent -ExpectedFindings $Expected
-            }
-        }
+    $params = @{ Preview = $Preview; Permanent = $permanent; Expected = $expected }
+    foreach ($k in $script:ApplyLists) { $params[$k] = $sel[$k] }
+    Start-Work -StatusText "$verb what is ticked on every page..." -Params $params -OnDone $after -Work {
+        param($privacy, $devices, $extensions, $customize, $vendors, $startup, $apps, $cleanup, $Preview, $Permanent, $Expected)
+        Invoke-QpSelection -Privacy $privacy -Devices $devices -Extensions $extensions -Customize $customize -Vendors $vendors `
+            -Startup $startup -Apps $apps -Cleanup $cleanup -PermanentDeleteIds $Permanent -ExpectedFindings $Expected -Preview:$Preview
     }
 }
 
@@ -5900,11 +5882,15 @@ function Test-Shields {
     $was = $script:Elevated
     $user = @($script:Options['privacy'] | Where-Object { $_.Id -eq 'priv.feedback' })[0]
     $admin = @($script:Options['privacy'] | Where-Object { $_.Id -eq 'tel.diagtrack' })[0]
-    $saved = @{ U = $user.NeedsAdmin; A = $admin.NeedsAdmin }
+    $look = @($script:Options['customize'])[0]
+    $saved = @{ U = $user.NeedsAdmin; A = $admin.NeedsAdmin; L = $look.NeedsAdmin }
+    # Apply covers every page, so every page starts clear, and is put back as it was afterwards.
+    $before = @{}
+    foreach ($k in $script:ApplyLists) { $before[$k] = @(Get-SelectedIds $k) }
     try {
         $script:Elevated = $false
         Select-Tab 'privacy'
-        foreach ($k in 'privacy', 'devices', 'extensions') { foreach ($o in $script:Options[$k]) { $o.CheckBox.IsChecked = $false } }
+        foreach ($k in $script:ApplyLists) { foreach ($o in $script:Options[$k]) { $o.CheckBox.IsChecked = $false } }
         $user.NeedsAdmin = $false; $admin.NeedsAdmin = $true
         $user.CheckBox.IsChecked = $true; Update-TickCount
         $plain = -not (Test-Shielded $ui.BtnApply)
@@ -5915,11 +5901,16 @@ function Test-Shields {
         $admin.CheckBox.IsChecked = $false; Update-TickCount
         $only = -not (Test-Shielded $ui.BtnApply) -and (Get-ButtonLabel $ui.BtnApply) -eq 'Apply 1 selected'
         $admin.CheckBox.IsChecked = $true; Update-TickCount
+        # A tick on another page counts on this page's Apply, and goes to the admin window with the rest.
+        $look.NeedsAdmin = $false; $look.CheckBox.IsChecked = $true; Update-TickCount
+        $every = (Get-ButtonLabel $ui.BtnApply) -eq 'Apply 3 selected'
         $script:LastElevationRequest = $null
         Invoke-Selected $false
         $req = $script:LastElevationRequest
         $asked = [bool]($req -and $req.Pending -eq 'apply' -and $req.Tab -eq 'privacy' -and -not $script:Job -and
             @($req.Ticks | Where-Object { $_[0] -eq 'privacy' -and $_[1] -eq 'tel.diagtrack' }).Count -eq 1)
+        $every = $every -and [bool]($req -and @($req.Ticks | Where-Object { $_[0] -eq 'customize' -and $_[1] -eq [string]$look.Id }).Count -eq 1)
+        $look.CheckBox.IsChecked = $false; Update-TickCount
         $others = (Test-Shielded $btnOneClick) -and (Test-Shielded $btnShortcut) -and (Test-Shielded $script:BtnMachineUndo)
         $unnamed = @(Get-UnnamedControls).Count
         $script:Elevated = $true
@@ -5927,13 +5918,13 @@ function Test-Shields {
         $none = -not (Test-Shielded $ui.BtnApply) -and (Get-ButtonLabel $ui.BtnApply) -eq 'Apply 2 selected'
     } finally {
         $script:Elevated = $was
-        $user.NeedsAdmin = $saved.U; $admin.NeedsAdmin = $saved.A
-        foreach ($o in $user, $admin) { $o.CheckBox.IsChecked = $false }
+        $user.NeedsAdmin = $saved.U; $admin.NeedsAdmin = $saved.A; $look.NeedsAdmin = $saved.L
+        foreach ($k in $script:ApplyLists) { foreach ($o in $script:Options[$k]) { $o.CheckBox.IsChecked = ($before[$k] -contains $o.Id) } }
         Update-TickCount
         Select-Tab 'home'
     }
-    'follows the ticks: {0}; only for what needs it: {1}; named with help: {2}; asks instead of changing: {3}; one-click, shortcuts and machine undo: {4}; none with admin rights: {5}; unnamed controls: {6}' -f
-        $follows, $only, $named, $asked, $others, $none, $unnamed
+    'follows the ticks: {0}; only for what needs it: {1}; named with help: {2}; asks instead of changing: {3}; one-click, shortcuts and machine undo: {4}; none with admin rights: {5}; unnamed controls: {6}; every page in one Apply: {7}' -f
+        $follows, $only, $named, $asked, $others, $none, $unnamed, $every
 }
 
 function Test-ChoicesFile {

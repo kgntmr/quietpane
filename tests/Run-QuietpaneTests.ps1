@@ -2057,8 +2057,8 @@ Test-Case 'a switch in Settings shows on only once the change is made, and a fai
     # Flipped the way a screen reader flips it, against a pretend sign-in task: nothing on this PC is touched.
     $cardsOut -match 'switches: greyed until known: True; starts off: True; on only once done: True; not shown early: True; watch follows: True; a failed switch-off stays on: True; a failed switch-on stays off: True; unit: True; without admin rights it asks and changes nothing: True'
 }
-Test-Case 'Windows'' shield follows what is ticked, is named for screen readers, and a shielded Apply asks instead of changing' {
-    $cardsOut -match 'shields: follows the ticks: True; only for what needs it: True; named with help: True; asks instead of changing: True; one-click, shortcuts and machine undo: True; none with admin rights: True; unnamed controls: 0'
+Test-Case 'Windows'' shield follows what is ticked, is named for screen readers, and a shielded Apply asks instead of changing - for the ticks on every page' {
+    $cardsOut -match 'shields: follows the ticks: True; only for what needs it: True; named with help: True; asks instead of changing: True; one-click, shortcuts and machine undo: True; none with admin rights: True; unnamed controls: 0; every page in one Apply: True'
 }
 Test-Case 'a window opened with admin rights shows the same tab, the real ticks and a note - and changes nothing' {
     $cardsOut -match 'relaunch view: tab: True; ticks, and only real ones: True; note: True; hostile values ignored: True; nothing changed: True'
@@ -3826,6 +3826,47 @@ Test-Case 'the command line makes what it is told in one restore point, and -Und
         $back = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
     } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
     $pv -eq 0 -and $untouched -and $code -eq 0 -and $made -and $points.Count -eq 1 -and $points[0].Name -match 'command-line' -and $undo -eq 0 -and $back
+}
+Test-Case 'Apply selected makes the ticks of several pages in one restore point, and one Undo puts it all back' {
+    Reset-CustomTestArea
+    $since = (Get-Date).AddSeconds(-1)
+    $dir = Join-Path $env:TEMP ('qp-sel-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][IO.Directory]::CreateDirectory($dir)
+    Use-QpAs $false $tokenSid
+    try {
+        [IO.File]::WriteAllText((Join-Path $dir 'privacy.psd1'), $cliPrivacy)
+        [IO.File]::WriteAllText((Join-Path $dir 'customize.psd1'), $cliCustomize)
+        [IO.File]::Copy((Join-Path $root 'src\catalog\vendors.psd1'), (Join-Path $dir 'vendors.psd1'))
+        $run = { param($d, $a)
+            $wasRoot = $script:CatalogRoot; $wasCache = $script:CatalogCache
+            try {
+                $script:CatalogRoot = $d; $script:CatalogCache = @{}; $script:AllowedRegCache = $null
+                @(Invoke-QpSelection @a)
+            } finally { $script:CatalogRoot = $wasRoot; $script:CatalogCache = $wasCache; $script:AllowedRegCache = $null }
+        }
+        $null = & $mod $run $dir @{ Privacy = @('t.cli'); Customize = @('t.left'); Devices = @(); Apps = $null; Preview = $true }
+        $untouched = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
+        $out = & $mod $run $dir @{ Privacy = @('t.cli'); Customize = @('t.left'); Devices = @(); Apps = $null }
+        $summary = @($out | Where-Object { $_ -and $_.PSObject.Properties['QpSummary'] })
+        $made = (Get-QpRegValue -Path $feKey -Name 'Cli').Value -eq 1 -and (Get-QpRegValue -Path $feKey -Name 'Align').Value -eq 0
+        $points = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since })
+        if ($points.Count -eq 1) { Invoke-QpUndo -Path $points[0].FullName | Out-Null }
+        $back = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
+    } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false); [IO.Directory]::Delete($dir, $true) }
+    $ok = $untouched -and $made -and $summary.Count -eq 1 -and $summary[0].Changed -ge 2 -and $points.Count -eq 1 -and $points[0].Name -match 'apply' -and $back
+    if (-not $ok) { Write-Host ('        untouched {0}, made {1}, summaries {2}, points {3}, back {4}' -f $untouched, $made, $summary.Count, (@($points | ForEach-Object { $_.Name }) -join ','), $back) }
+    $ok
+}
+Test-Case 'the admin window takes Apply''s ticks from every page, and other requests only from their own tab' {
+    $pairs = @()
+    $pairs += ,@('privacy', 'tel.diagtrack')
+    $pairs += ,@('customize', 'fe.extensions')
+    $pairs += ,@('junk', 'x')
+    $packed = ConvertTo-QpTickList $pairs
+    $apply = Test-QpElevationArguments -ForUser $tokenSid -Tab 'customize' -Tick $packed -Pending 'apply'
+    $other = Test-QpElevationArguments -ForUser $tokenSid -Tab 'customize' -Tick $packed -Pending 'vendorremove'
+    (@($apply.Ticks | ForEach-Object { $_.List }) -join ',') -eq 'privacy,customize' -and $apply.Dropped -eq 1 -and
+    (@($other.Ticks | ForEach-Object { $_.List }) -join ',') -eq 'customize' -and $other.Dropped -eq 2
 }
 Test-Case 'without admin rights, a run that needs them changes nothing at all - the command line never asks for them' {
     Reset-CustomTestArea
