@@ -3714,6 +3714,129 @@ Test-Case 'clearing Start keeps your layout in the restore point, Undo puts it b
     }
 }
 
+Section 'Choices files and the command line (3.0)'
+$choiceDir = Join-Path $env:TEMP ('qp-choices-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+[void][IO.Directory]::CreateDirectory($choiceDir)
+function Read-TestChoices([string]$Name, [string]$Text) {
+    $f = Join-Path $choiceDir $Name
+    [IO.File]::WriteAllText($f, $Text)
+    Read-QpChoices -Path $f
+}
+Test-Case 'a choices file keeps only Quietpane''s own ids, and reads back exactly' {
+    $vendorId = [string]@(foreach ($v in (Get-QpCatalog vendors).Vendors) { foreach ($i in @($v.Items)) { $i.Id } })[0]
+    $f = Join-Path $choiceDir 'saved.json'
+    $ok = Save-QpChoices -Path $f -Choices ([ordered]@{ privacy = @('priv.feedback', 'no.such.setting', 'priv.feedback'); customize = @('fe.extensions'); vendors = @($vendorId); apps = @('store-app:x') })
+    $r = Read-QpChoices -Path $f
+    $text = [IO.File]::ReadAllText($f)
+    $ok -and $r.Ok -and $r.Count -eq 3 -and @($r.Unknown).Count -eq 0 -and
+        (@($r.Choices['privacy']) -join ',') -eq 'priv.feedback' -and (@($r.Choices['customize']) -join ',') -eq 'fe.extensions' -and
+        (@($r.Choices['vendors']) -join ',') -eq $vendorId -and $text -notmatch 'no\.such|store-app|apps'
+}
+Test-Case 'an id Quietpane doesn''t have is left out and named, never kept' {
+    $r = Read-TestChoices 'unknown.json' '{"Quietpane":"choices","Version":1,"Choices":{"privacy":["tel.diagtrack","run.calc"]}}'
+    $r.Ok -and $r.Count -eq 1 -and (@($r.Unknown) -join ',') -eq 'privacy/run.calc' -and (@($r.Choices['privacy']) -join ',') -eq 'tel.diagtrack'
+}
+Test-Case 'a file that isn''t exactly what Quietpane writes is refused whole' {
+    $bad = [ordered]@{
+        extra     = '{"Quietpane":"choices","Version":1,"Choices":{},"Run":"calc"}'
+        twice     = '{"Quietpane":"choices","Quietpane":"choices","Version":1,"Choices":{}}'
+        textver   = '{"Quietpane":"choices","Version":"1","Choices":{}}'
+        newer     = '{"Quietpane":"choices","Version":2,"Choices":{}}'
+        notours   = '{"Quietpane":"settings","Version":1,"Choices":{}}'
+        list      = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":"tel.diagtrack"}}'
+        number    = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":[1]}}'
+        nested    = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":[["tel.diagtrack"]]}}'
+        control   = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":["tel.diagtrack\n"]}}'
+        otherlist = '{"Quietpane":"choices","Version":1,"Choices":{"apps":["store-app:x"]}}'
+        broken    = '{"Quietpane":"choices",'
+        long      = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":[' + ((@(1..501) | ForEach-Object { '"tel.diagtrack"' }) -join ',') + ']}}'
+        huge      = '{"Quietpane":"choices","Version":1,"Choices":{},"x":"' + ('a' * 300KB) + '"}'
+    }
+    $wrong = @(foreach ($k in $bad.Keys) { $r = Read-TestChoices "$k.json" $bad[$k]; if ($r.Ok -or $r.Count -ne 0 -or @($r.Choices.Keys).Count) { $k } })
+    $missing = Read-QpChoices -Path (Join-Path $choiceDir 'not-there.json')
+    $dotted = Read-QpChoices -Path ($choiceDir + '\..\' + (Split-Path $choiceDir -Leaf) + '\unknown.json')
+    if ($wrong.Count) { throw ('accepted: ' + ($wrong -join ', ')) }
+    -not $missing.Ok -and -not $dotted.Ok
+}
+Test-Case 'loading a choices file in the window only ticks boxes that are on screen, and changes nothing' {
+    $cardsOut -match 'choices: saved: True; read back: True; only what is on screen: True; the rest counted: True; a broken file ticks nothing: True; nothing changed: True'
+}
+
+# The command line, run in this process against made-up catalogs whose only targets are Quietpane's test keys.
+function Invoke-TestCommandLine([hashtable]$Arguments, [string]$Privacy, [string]$Customize) {
+    $dir = Join-Path $env:TEMP ('qp-cli-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][IO.Directory]::CreateDirectory($dir)
+    try {
+        [IO.File]::WriteAllText((Join-Path $dir 'privacy.psd1'), $Privacy)
+        [IO.File]::WriteAllText((Join-Path $dir 'customize.psd1'), $Customize)
+        [IO.File]::Copy((Join-Path $root 'src\catalog\vendors.psd1'), (Join-Path $dir 'vendors.psd1'))
+        & $mod { param($d, $a)
+            $wasRoot = $script:CatalogRoot; $wasCache = $script:CatalogCache
+            try {
+                $script:CatalogRoot = $d; $script:CatalogCache = @{}; $script:AllowedRegCache = $null
+                @(Invoke-QpCommandLine @a)[-1]
+            } finally { $script:CatalogRoot = $wasRoot; $script:CatalogCache = $wasCache; $script:AllowedRegCache = $null }
+        } $dir $Arguments
+    } finally { [IO.Directory]::Delete($dir, $true) }
+}
+$cliPrivacy = "@{ Items = @( @{ Id = 't.cli'; Title = 'Test'; Short = 'Test'; Description = 'Test'; Actions = @( @{ Type = 'Reg'; Path = '$feKey'; Name = 'Cli'; Value = 1 } ) }, @{ Id = 't.machine'; Title = 'Machine'; Short = 'Machine'; Description = 'Machine'; Actions = @( @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\QuietpaneTest'; Name = 'Cli'; Value = 1 } ) } ) }"
+$cliCustomize = "@{ Items = @( @{ Id = 't.left'; Title = 'Left'; Short = 'Left'; Description = 'Left'; Choice = 'test.align'; Actions = @( @{ Type = 'Reg'; Path = '$feKey'; Name = 'Align'; Value = 0 } ) }, @{ Id = 't.centre'; Title = 'Centre'; Short = 'Centre'; Description = 'Centre'; Choice = 'test.align'; Actions = @( @{ Type = 'Reg'; Path = '$feKey'; Name = 'Align'; Value = 1 } ) } ) }"
+Test-Case 'the command line makes what it is told in one restore point, and -Undo puts it all back' {
+    Reset-CustomTestArea
+    $since = (Get-Date).AddSeconds(-1)
+    Use-QpAs $false $tokenSid
+    try {
+        $pv = Invoke-TestCommandLine @{ Apply = 't.cli,t.left'; Preview = $true } $cliPrivacy $cliCustomize
+        $untouched = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists
+        $code = Invoke-TestCommandLine @{ Apply = ' t.cli , t.left ' } $cliPrivacy $cliCustomize
+        $made = (Get-QpRegValue -Path $feKey -Name 'Cli').Value -eq 1 -and (Get-QpRegValue -Path $feKey -Name 'Align').Value -eq 0
+        $points = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since })
+        $undo = Invoke-TestCommandLine @{ Undo = $true } $cliPrivacy $cliCustomize
+        $back = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
+    } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    $pv -eq 0 -and $untouched -and $code -eq 0 -and $made -and $points.Count -eq 1 -and $points[0].Name -match 'command-line' -and $undo -eq 0 -and $back
+}
+Test-Case 'without admin rights, a run that needs them changes nothing at all - the command line never asks for them' {
+    Reset-CustomTestArea
+    $since = (Get-Date).AddSeconds(-1)
+    Use-QpAs $false $tokenSid
+    try {
+        $code = Invoke-TestCommandLine @{ Apply = 't.cli,t.machine' } $cliPrivacy $cliCustomize
+        $mine = (Get-QpRegValue -Path $feKey -Name 'Cli').Exists
+    } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    $code -eq 1 -and -not $mine -and -not (Get-QpRegValue -Path 'HKLM:\SOFTWARE\QuietpaneTest' -Name 'Cli').Exists -and
+        @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since }).Count -eq 0
+}
+Test-Case 'an id it doesn''t have, two answers to one question, or a bad file: nothing is done, and it says so' {
+    Reset-CustomTestArea
+    Use-QpAs $false $tokenSid
+    try {
+        $codes = @(
+            (Invoke-TestCommandLine @{ Apply = 't.cli,no.such.setting' } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Apply = 't.left,t.centre' } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Config = (Join-Path $choiceDir 'extra.json') } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Config = (Join-Path $choiceDir 'not-there.json') } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Apply = 't.cli'; Undo = $true } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Apply = ' , ' } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ } $cliPrivacy $cliCustomize)
+        )
+        $none = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
+    } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    (($codes | ForEach-Object { [string]$_ }) -join ',') -eq '2,2,2,2,2,2,2' -and $none
+}
+Test-Case 'Quietpane.ps1 runs -Apply without a window, says what it would do, and refuses the window''s own switches' {
+    $script = Join-Path $root 'Quietpane.ps1'
+    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Apply priv.feedback -Preview 2>&1 | Out-String
+    $pvCode = $LASTEXITCODE
+    if ($pvCode -eq 3) { return 'skip' }   # a real Quietpane is open on this PC
+    $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Apply no.such.setting 2>&1
+    $unknownCode = $LASTEXITCODE
+    $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Apply priv.feedback -Tab privacy 2>&1
+    $mixedCode = $LASTEXITCODE
+    $pvCode -eq 0 -and $out -match 'Preview finished\. Nothing was changed\.' -and $unknownCode -eq 2 -and $mixedCode -eq 2
+}
+[IO.Directory]::Delete($choiceDir, $true)
+
 Section 'The tests themselves leave your real Quietpane folders alone'
 Test-Case 'every store this run used was its own, under %TEMP%' {
     $paths = @((Get-QpUserStorePath), (Get-TestStoreFile 'audit.log'), (Get-TestRestoreRoot))

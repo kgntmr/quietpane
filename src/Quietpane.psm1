@@ -9294,6 +9294,176 @@ function Test-QpElevationArguments {
 }
 
 #endregion
+
+#region ---------------------------------------------------------------- choices files and the command line (3.0)
+
+# A choices file says which boxes were ticked - catalog ids, and nothing else. It never says how to make
+# a change: every id is looked up in Quietpane's own catalogs, so a file can't widen what Quietpane does.
+# In the window, reading one only ticks boxes; Preview and Apply are still yours to press.
+$script:ChoiceLists = @('privacy', 'customize', 'vendors')
+$script:ChoicesMaxBytes = 256KB
+$script:ChoicesMaxPerList = 500
+
+function Get-QpChoiceIds {
+    <# Every id one list of a choices file may name: the catalog's own ids, nothing else. #>
+    param([string]$List)
+    switch ($List) {
+        'privacy'   { return @((Get-QpCatalog privacy).Items | ForEach-Object { [string]$_.Id }) }
+        'customize' { return @((Get-QpCatalog customize).Items | ForEach-Object { [string]$_.Id }) }
+        'vendors'   { return @(foreach ($v in (Get-QpCatalog vendors).Vendors) { foreach ($i in @($v.Items)) { [string]$i.Id } }) }
+    }
+    return @()
+}
+
+function ConvertTo-QpChoicesText {
+    <# The text of a choices file: each list's known ids, once each, in the catalog's order. #>
+    param([System.Collections.IDictionary]$Choices = @{})
+    $lists = [ordered]@{}
+    foreach ($l in $script:ChoiceLists) {
+        $want = @($Choices[$l] | Where-Object { $_ } | ForEach-Object { [string]$_ })
+        $ids = @(Get-QpChoiceIds $l | Where-Object { $want -ccontains $_ } | Select-Object -Unique)
+        if ($ids.Count) { $lists[$l] = $ids }
+    }
+    return ([ordered]@{ Quietpane = 'choices'; Version = 1; Choices = $lists } | ConvertTo-Json -Depth 4)
+}
+
+function Save-QpChoices {
+    <# Writes a choices file - never through a link. $true once it is written. #>
+    param([Parameter(Mandatory)][string]$Path, [System.Collections.IDictionary]$Choices = @{})
+    $full = Get-QpCanonicalPath $Path
+    if (-not $full) { return $false }
+    return (Write-QpTextFile -Path $full -Text (ConvertTo-QpChoicesText $Choices))
+}
+
+function Read-QpChoices {
+    <#
+        A choices file, read as untrusted input: at most 256 KB, never through a link, strict JSON with
+        exactly the fields Quietpane writes, and only short lists of plain ids. An id Quietpane doesn't
+        have is left out and named in Unknown. Ok is $false, with the reason, when the file can't be used.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    $fail = { param($why) [pscustomobject]@{ Ok = $false; Reason = $why; Choices = [ordered]@{}; Unknown = @(); Count = 0 } }
+    $full = Get-QpCanonicalPath $Path
+    if (-not $full -or -not [IO.File]::Exists($full)) { return (& $fail 'there is no such file') }
+    $text = Read-QpTextFile -Path $full -MaxBytes $script:ChoicesMaxBytes
+    if ($null -eq $text) { return (& $fail 'it is too big, or it is reached through a link') }
+    try { $d = ConvertFrom-QpStrictJson -Text $text -MaxBytes $script:ChoicesMaxBytes } catch { return (& $fail 'it is not a Quietpane choices file') }
+    $why = Test-QpJsonFields $d ([ordered]@{ Quietpane = 'string'; Version = 'int'; Choices = 'object' })
+    if ($why -or $d['Quietpane'] -cne 'choices') { return (& $fail 'it is not a Quietpane choices file') }
+    if ($d['Version'] -ne 1) { return (& $fail 'it was made by a newer Quietpane') }
+    $choices = [ordered]@{}
+    $unknown = New-Object System.Collections.ArrayList
+    $count = 0
+    foreach ($l in @($d['Choices'].Keys)) {
+        if ($script:ChoiceLists -cnotcontains $l) { return (& $fail "it has a list Quietpane doesn't write ($l)") }
+        $v = $d['Choices'][$l]
+        if (-not (Test-QpJsonShape $v 'array') -or $v.Count -gt $script:ChoicesMaxPerList) { return (& $fail "its $l list is not a short list of ids") }
+        $known = @(Get-QpChoiceIds $l)
+        $keep = New-Object System.Collections.ArrayList
+        foreach ($id in $v) {
+            if (-not ($id -is [string]) -or $id.Length -lt 1 -or $id.Length -gt 100 -or $id -match '[\x00-\x1F]') { return (& $fail "its $l list holds something that isn't an id") }
+            if ($known -ccontains $id) { if ($keep -cnotcontains $id) { [void]$keep.Add($id); $count++ } }
+            else { [void]$unknown.Add("$l/$id") }
+        }
+        $choices[$l] = @($keep)
+    }
+    [pscustomobject]@{ Ok = $true; Reason = ''; Choices = $choices; Unknown = @($unknown); Count = $count }
+}
+
+function Invoke-QpCommandLine {
+    <#
+        Quietpane.ps1 -Apply / -Config / -Undo, run without a window. The ids are looked up in Quietpane's
+        own catalogs, and the whole run is checked as one batch before its first change, then made in one
+        restore point - the same checks the window's Apply goes through. It never asks for administrator
+        rights: when something needs them and the shell doesn't have them, nothing at all is changed.
+        Returns the exit code: 0 done; 1 some of it was not done or didn't work; 2 nothing was done,
+        because what was asked for, or the file, can't be used.
+    #>
+    param([string]$Apply = '', [string]$Config = '', [switch]$Undo, [switch]$Preview)
+    if ((@(@($Apply, $Config) | Where-Object { $_ }).Count + [int][bool]$Undo) -ne 1) {
+        Write-QpLog 'Give one of -Apply, -Config or -Undo. Nothing was changed.' 'ERROR'; return 2
+    }
+    if ($Undo) { return (Invoke-QpCommandLineUndo -Preview:$Preview) }
+    $choices = [ordered]@{}
+    if ($Config) {
+        $r = Read-QpChoices -Path $Config
+        if (-not $r.Ok) { Write-QpLog "That choices file can't be used: $($r.Reason). Nothing was changed." 'ERROR'; return 2 }
+        if ($r.Unknown.Count) { Write-QpLog ("That choices file names things Quietpane doesn't have ({0}). Nothing was changed." -f ($r.Unknown -join ', ')) 'ERROR'; return 2 }
+        $choices = $r.Choices
+    } else {
+        $unknown = @()
+        foreach ($l in $script:ChoiceLists) { $choices[$l] = New-Object System.Collections.ArrayList }
+        foreach ($id in @($Apply -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+            $l = @($script:ChoiceLists | Where-Object { (Get-QpChoiceIds $_) -ccontains $id })[0]
+            if ($l) { if ($choices[$l] -cnotcontains $id) { [void]$choices[$l].Add($id) } }
+            else { $unknown += $id.Substring(0, [Math]::Min(100, $id.Length)) -replace '[\x00-\x1F]', '?' }
+        }
+        if ($unknown.Count) { Write-QpLog ("Quietpane doesn't have {0}. Nothing was changed." -f ($unknown -join ', ')) 'ERROR'; return 2 }
+    }
+    $p = @($choices['privacy'] | Where-Object { $_ }); $c = @($choices['customize'] | Where-Object { $_ }); $v = @($choices['vendors'] | Where-Object { $_ })
+    if (($p.Count + $c.Count + $v.Count) -eq 0) { Write-QpLog 'Nothing was named, so nothing was changed.' 'ERROR'; return 2 }
+    $items = @(@((Get-QpCatalog privacy).Items) + @((Get-QpCatalog customize).Items) | Where-Object { $p -ccontains $_.Id -or $c -ccontains $_.Id })
+    $clash = @(Get-QpChoiceConflicts $items)
+    if ($clash.Count) {
+        foreach ($x in $clash) { Write-QpLog ("Only one of these can be chosen at a time: {0}." -f ($x.Ids -join ', ')) 'ERROR' }
+        Write-QpLog 'Nothing was changed.' 'ERROR'; return 2
+    }
+    $top = Enter-QpBatch
+    try {
+        $own = $false
+        if (-not $Preview) {
+            $ops = @()
+            foreach ($i in @($items | Where-Object { Test-QpItemOnThisBuild $_ })) { $ops += @(Get-QpActionOperations $i.Actions -Item $i.Id) }
+            foreach ($vv in (Get-QpCatalog vendors).Vendors) {
+                foreach ($i in @($vv.Items | Where-Object { $v -ccontains $_.Id })) { $ops += @(Get-QpActionOperations @($i.Actions | Where-Object { -not ($_.Name -and (Test-QpNeverTouch $_.Name)) }) -Item $i.Id) }
+            }
+            if (-not (Invoke-QpPreflight $ops)) { return (Write-QpCommandLineSummary) }
+            if (-not $script:Session) {
+                try { Start-QpSession 'command-line'; $own = $true } catch { Write-QpLog "$($_.Exception.Message)" 'ERROR'; Write-QpLog 'Nothing was changed.' 'ERROR'; return 2 }
+            }
+        }
+        try {
+            if ($p.Count) { $null = Invoke-QpPrivacy -Ids $p -Preview:$Preview }
+            if ($c.Count) { $null = Invoke-QpCustomize -Ids $c -Preview:$Preview }
+            if ($v.Count) { $null = Invoke-QpVendor -Ids $v -Preview:$Preview }
+        } finally { if ($own) { Stop-QpSession } }
+        if ($Preview) { Write-QpLog 'Preview finished. Nothing was changed.' 'OK'; return 0 }
+        $code = Write-QpCommandLineSummary
+        if (@($items | Where-Object { $_.RestartsExplorer }).Count -and (Get-QpOutcomeSummary).Changed) {
+            Write-QpLog 'Some of this shows once Explorer starts again: sign out and back in, or restart the PC.' 'INFO'
+        }
+        return $code
+    } finally { Exit-QpBatch }
+}
+
+function Write-QpCommandLineSummary {
+    <# The batch's counts and every reason something wasn't done, for a shell. Returns 0, or 1 when anything wasn't done. #>
+    $s = Get-QpOutcomeSummary
+    foreach ($x in @($s.Problems)) { Write-QpLog $x 'WARN' }
+    $text = $s.Text -replace ' Show details says why\.$', ''
+    if ($s.Failed -or $s.Refused) { Write-QpLog $text 'WARN'; return 1 }
+    Write-QpLog $text 'OK'
+    return 0
+}
+
+function Invoke-QpCommandLineUndo {
+    <# Quietpane.ps1 -Undo: undoes the newest restore point this shell may replay - one point, never more. #>
+    param([switch]$Preview)
+    $point = @(Get-QpRestorePoints | Where-Object { $_.CanUndo -and -not $_.Undone })[0]
+    if (-not $point) { Write-QpLog 'There is no restore point this shell can undo. Nothing was changed.' 'ERROR'; return 2 }
+    if ($Preview) { Write-QpLog ("Would undo {0} ({1} change(s)). Nothing was changed." -f $point.Name, $point.Changes) 'PREVIEW'; return 0 }
+    Write-QpLog "Undoing $($point.Name)" 'STEP'
+    $top = Enter-QpBatch
+    try {
+        $r = @(Invoke-QpUndo -Path $point.Path)[-1]
+        if (-not $r -or $r.Refused) { if ($r -and $r.Reason) { Write-QpLog $r.Reason 'ERROR' }; [void](Write-QpCommandLineSummary); return 2 }
+        if ($r.Failed) { Write-QpLog ("{0} change(s) came back; {1} didn't. Run -Undo again to try those again." -f $r.Restored, $r.Failed) 'WARN'; return 1 }
+        Write-QpLog ("Undone: {0} change(s) came back." -f $r.Restored) 'OK'
+        return 0
+    } finally { Exit-QpBatch }
+}
+
+#endregion
 Export-ModuleMember -Function Get-QpInfo, Set-QpLogSink, Write-QpLog, Test-QpAdmin, Get-QpCatalog, Format-QpBytes, Format-QpRate,
     Set-QpProgressSink, Write-QpProgress, Set-QpCancelCheck, Test-QpCancelled, New-QpScanSummary,
     Get-QpState, Get-QpStateParallel, Get-QpSystemUsage, Get-QpTotals, New-QpLiveMonitor, Get-QpLiveReading, Get-QpHeatWord, Get-QpTempUnit, Set-QpTempUnit, Format-QpTemp, Get-QpLiveVerdict, Get-QpSystemFacts, ConvertTo-QpSystemFacts, ConvertFrom-QpPowerCfg,
@@ -9337,4 +9507,5 @@ Export-ModuleMember -Function Get-QpInfo, Set-QpLogSink, Write-QpLog, Test-QpAdm
     ConvertTo-QpArgumentString, ConvertTo-QpTickList, ConvertFrom-QpTickList, Test-QpElevationArguments, Test-QpSafeScriptPath,
     Invoke-QpQuarantine, Get-QpQuarantineItems, Restore-QpQuarantineItem, Remove-QpQuarantineItem, Test-QpProtectedPath, Test-QpFindingStillTrue,
     Get-QpRecommendedPlan, Invoke-QpRecommended,
-    Invoke-QpAudit
+    Invoke-QpAudit,
+    ConvertTo-QpChoicesText, Save-QpChoices, Read-QpChoices, Invoke-QpCommandLine

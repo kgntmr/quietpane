@@ -22,6 +22,14 @@
                                                  -SnapshotWidth / -SnapshotHeight choose its size
         .\Quietpane.ps1 -SelfTest -Theme Dark    build it in the dark colours (the self-test is light unless told)
 
+    Without a window (3.0). These go through the same checks as the window's Apply, as one batch in one
+    restore point. They never ask for administrator rights: run them from an admin shell for those.
+        .\Quietpane.ps1 -Apply tel.policy,fe.extensions    make these choices (ids from the catalogs)
+        .\Quietpane.ps1 -Config choices.json     make the choices in a file saved from Settings
+        .\Quietpane.ps1 -Undo                    undo the newest restore point this shell may undo
+        Add -Preview to any of them to see what would happen without changing anything.
+        Exit codes: 0 done, 1 some of it not done, 2 nothing done, 3 Quietpane is already open.
+
     Privacy: this app collects nothing and makes no network connections. See PRIVACY.md.
 
     When a change needs administrator rights, Quietpane asks Windows to open it again with them, using
@@ -38,6 +46,11 @@ param(
     [int]$SnapshotWidth = 0,
     [int]$SnapshotHeight = 0,
     [ValidateSet('', 'Light', 'Dark')][string]$Theme = '',
+    # Without a window (3.0): see above. Checked exactly as the window's Apply is.
+    [string]$Apply = '',
+    [string]$Config = '',
+    [switch]$Undo,
+    [switch]$Preview,
     # Opened with administrator rights by Quietpane itself. All of these are untrusted: they are checked
     # by Test-QpElevationArguments, and they can only ever change what the window shows.
     [switch]$Elevated,
@@ -62,6 +75,8 @@ Import-Module $modulePath -Force
 # A window built only to be tested keeps its own store, even with administrator rights.
 if ($SelfTest) { Use-QpSelfTestStores }
 $info = Get-QpInfo
+# Asked to work without a window: -Apply, -Config, -Undo (or -Preview on its own, which is then refused).
+$script:CommandLine = [bool]($Apply -or $Config -or $Undo -or $Preview)
 
 # Who this window works for. An ordinary window works for the account running it. A window opened with
 # administrator rights works for the account that asked for them - if that is said, and said properly;
@@ -70,7 +85,8 @@ $info = Get-QpInfo
 $script:Elevated = Test-IsAdmin
 $script:MySid = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $script:Asked = Test-QpElevationArguments -ForUser $ForUser -Tab $Tab -Tick $Tick -Pending $Pending
-if (-not $script:Elevated -or $SelfTest) { Set-QpActor -RequesterSid $script:MySid.Value }
+# The command line works for whoever runs it - in an admin shell too: that is the account typing.
+if (-not $script:Elevated -or $SelfTest -or $script:CommandLine) { Set-QpActor -RequesterSid $script:MySid.Value }
 else { Set-QpActor -RequesterSid $script:Asked.RequesterSid }
 $script:ActorSid = (Get-QpActor).RequesterSid
 $script:OtherAccount = $script:Elevated -and -not (Test-QpSameUser)
@@ -80,7 +96,7 @@ $script:OtherAccount = $script:Elevated -and -not (Test-QpSameUser)
 # by an administrator, so starting it is safe. The copy itself is never redirected, so this cannot go
 # round in a circle; and a window Quietpane opened with administrator rights is never redirected either,
 # because the window that asked for it already chose which copy to open.
-if (-not $SelfTest -and -not $Scan -and -not $Elevated) {
+if (-not $SelfTest -and -not $Scan -and -not $Elevated -and -not $script:CommandLine) {
     $newer = $null
     try { $newer = Get-QpNewerInstalledCopy -Running $PSScriptRoot } catch { }
     if ($newer) {
@@ -133,6 +149,20 @@ function Exit-QuietpaneMutex {
     if (-not $script:OnlyInstance) { return }
     [void]$script:MutexThreads.Add([System.Threading.Thread]::CurrentThread.ManagedThreadId)
     try { $script:OnlyInstance.ReleaseMutex() } catch { }
+}
+# The command line: no window. It holds the same one-at-a-time mutex, so it can never make changes while
+# a window does, and it never asks for administrator rights (Invoke-QpCommandLine).
+if ($script:CommandLine) {
+    if ($SelfTest -or $Scan -or $Minimized -or $Watch -or $Elevated -or $ForUser -or $Tab -or $Tick -or $Pending) {
+        Write-QpLog '-Apply, -Config and -Undo run on their own, without the window''s switches. Nothing was changed.' 'ERROR'
+        exit 2
+    }
+    if (-not (Enter-QuietpaneMutex 0)) { Write-QpLog 'Quietpane is already open. Close it, then run this again. Nothing was changed.' 'ERROR'; exit 3 }
+    $code = 1
+    try { $code = [int]@(Invoke-QpCommandLine -Apply $Apply -Config $Config -Undo:$Undo -Preview:$Preview)[-1] }
+    catch { Write-QpLog "Stopped: $($_.Exception.Message)" 'ERROR' }
+    finally { Exit-QuietpaneMutex }
+    exit $code
 }
 if (-not $SelfTest -and -not $Scan) {
     # Opened by a Quietpane asking for administrator rights: that window lets go of the mutex a moment
@@ -1850,6 +1880,66 @@ $btnUpdateLater.Add_Click({
     [void](Write-QpTextFile -Path $script:UpdateDismissedFile -Text ([string]$script:OfferedUpdate.Version))
     $script:UpdatePanel.Visibility = 'Collapsed'
 })
+
+# Your choices in a file of your own: to tick the same boxes after a reinstall, or on another PC.
+# Loading one only ticks boxes - Preview and Apply are still yours to press.
+function Get-TickedChoices {
+    <# What is ticked now, by list: the ids a choices file keeps. #>
+    $c = [ordered]@{}
+    foreach ($k in 'privacy', 'vendors') { $c[$k] = @($script:Options[$k] | Where-Object { $_.CheckBox.IsChecked } | ForEach-Object { [string]$_.Id }) }
+    return $c
+}
+function Set-TicksFromChoices($Read) {
+    <#
+        Ticks what a choices file names - only boxes really on screen - and unticks the rest of each list
+        the file has. Anything else in it is left out and counted. Changes nothing on the PC.
+    #>
+    if (-not $Read.Ok) { $ui.Status.Text = "That file can't be used: $($Read.Reason). Nothing was ticked."; return }
+    $ticked = 0
+    $missing = @($Read.Unknown).Count + @($Read.Choices['customize']).Count   # Personalize has no tab yet
+    foreach ($k in 'privacy', 'vendors') {
+        if (-not $Read.Choices.Contains($k)) { continue }
+        $want = @($Read.Choices[$k])
+        $here = @($script:Options[$k] | ForEach-Object { [string]$_.Id })
+        foreach ($o in @($script:Options[$k])) {
+            $on = $want -ccontains [string]$o.Id
+            $o.CheckBox.IsChecked = $on
+            if ($on) { $ticked++ }
+        }
+        $missing += @($want | Where-Object { $here -cnotcontains $_ }).Count
+    }
+    $note = "Ticked $ticked choice(s) from the file. Press Preview to see what they would change."
+    if ($missing) { $note += " $missing in the file aren't on this PC's tabs, so they were left out." }
+    $ui.Status.Text = $note
+}
+function Save-Choices {
+    $dlg = New-Object Microsoft.Win32.SaveFileDialog
+    $dlg.Title = 'Save what is ticked'
+    $dlg.Filter = 'Quietpane choices (*.json)|*.json'
+    $dlg.FileName = 'Quietpane choices.json'
+    if (-not $dlg.ShowDialog($window)) { return }
+    $c = Get-TickedChoices
+    $n = @($c.Values | ForEach-Object { $_ }).Count
+    if (Save-QpChoices -Path $dlg.FileName -Choices $c) { $ui.Status.Text = "Saved $n ticked choice(s) to $($dlg.FileName)." }
+    else { $ui.Status.Text = "Quietpane couldn't save that file." }
+}
+function Open-Choices {
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Title = 'Tick choices from a file'
+    $dlg.Filter = 'Quietpane choices (*.json)|*.json'
+    if (-not $dlg.ShowDialog($window)) { return }
+    Set-TicksFromChoices (Read-QpChoices -Path $dlg.FileName)
+}
+$choiceButtons = New-Object System.Windows.Controls.StackPanel
+$btnSaveChoices = New-Button 'Save my ticks to a file...' '0,0,0,6'
+$btnLoadChoices = New-Button 'Tick from a file...' '0'
+foreach ($b in $btnSaveChoices, $btnLoadChoices) { [void]$choiceButtons.Children.Add($b) }
+$choicesRow = New-SettingRow 'Your choices' ' ' $choiceButtons
+Set-MoreInfo $btnSaveChoices 'Keeps which Privacy and Telemetry boxes are ticked, to tick the same ones later or on another PC. Nothing else goes in the file.'
+Set-MoreInfo $btnLoadChoices 'Ticks the boxes a saved file names. Nothing changes until you press Preview or Apply.'
+[void]$aboutPanel.Children.Add($choicesRow.Border)
+$btnSaveChoices.Add_Click({ Save-Choices })
+$btnLoadChoices.Add_Click({ Open-Choices })
 
 # Keep the longer safety explanation available without making it compete with the settings.
 $promiseSection = New-Section 'Privacy and safety'
@@ -5755,6 +5845,43 @@ function Test-Shields {
         $follows, $only, $named, $asked, $others, $none, $unnamed
 }
 
+function Test-ChoicesFile {
+    <#
+        A choices file saved from what is ticked, read back and loaded into the window: only boxes really
+        on screen are ticked, anything else in the file is left out and counted, a broken file ticks
+        nothing, and nothing on the PC is changed. The files are its own, in Temp.
+    #>
+    $names = 'Invoke-QpPrivacy', 'Invoke-QpVendor', 'Invoke-QpCustomize', 'Invoke-QpRecommended', 'Invoke-QpUndo'
+    $script:ChangeCalls = New-Object System.Collections.ArrayList
+    foreach ($n in $names) { Set-Item "function:script:$n" ([scriptblock]::Create("[void]`$script:ChangeCalls.Add('$n')")) }
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('qp-choices-' + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($dir)
+    $ticked = { (@($script:Options['privacy'] | Where-Object { $_.CheckBox.IsChecked } | ForEach-Object { $_.Id }) -join ',') }
+    try {
+        foreach ($o in @($script:Options['privacy'])) { $o.CheckBox.IsChecked = ($o.Id -ceq 'priv.feedback') }
+        $file = Join-Path $dir 'mine.json'
+        $saved = Save-QpChoices -Path $file -Choices (Get-TickedChoices)
+        foreach ($o in @($script:Options['privacy'])) { $o.CheckBox.IsChecked = $false }
+        Set-TicksFromChoices (Read-QpChoices -Path $file)
+        $back = (& $ticked) -eq 'priv.feedback'
+        $mixed = Join-Path $dir 'mixed.json'
+        [IO.File]::WriteAllText($mixed, '{"Quietpane":"choices","Version":1,"Choices":{"privacy":["tel.diagtrack","no.such.setting"],"customize":["fe.extensions"]}}')
+        Set-TicksFromChoices (Read-QpChoices -Path $mixed)
+        $only = (& $ticked) -eq 'tel.diagtrack'
+        $counted = $ui.Status.Text -match ' 2 in the file '
+        $broken = Join-Path $dir 'broken.json'
+        [IO.File]::WriteAllText($broken, '{"Quietpane":"choices","Version":1,"Choices":{"privacy":["priv.feedback"]},"Run":"calc"}')
+        Set-TicksFromChoices (Read-QpChoices -Path $broken)
+        $refused = ($ui.Status.Text -match 'Nothing was ticked') -and ((& $ticked) -eq 'tel.diagtrack')
+        $nothing = $script:ChangeCalls.Count -eq 0
+    } finally {
+        foreach ($n in $names) { Remove-Item "function:script:$n" -ErrorAction SilentlyContinue }
+        foreach ($o in @($script:Options['privacy'])) { $o.CheckBox.IsChecked = $false }
+        [IO.Directory]::Delete($dir, $true)
+    }
+    'saved: {0}; read back: {1}; only what is on screen: {2}; the rest counted: {3}; a broken file ticks nothing: {4}; nothing changed: {5}' -f $saved, $back, $only, $counted, $refused, $nothing
+}
+
 function Test-RelaunchView {
     <#
         What a window opened with administrator rights is asked to show - the tab, the ticks and the note -
@@ -6111,6 +6238,7 @@ if ($SelfTest) {
     'holding up: ' + (Test-SteadyCard)
     'theme: ' + (Test-Theme)
     'updates: ' + (Test-UpdateOffer)
+    'choices: ' + (Test-ChoicesFile)
     return
 }
 
