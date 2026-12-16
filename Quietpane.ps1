@@ -82,6 +82,9 @@ if ($SelfTest) { Use-QpSelfTestStores }
 $info = Get-QpInfo
 # Asked to work without a window: -Apply, -Config, -Undo (or -Preview on its own, which is then refused).
 $script:CommandLine = [bool]($Apply -or $Config -or $Undo -or $Preview -or $ForAccount -or $NewUsers)
+# Whether -Elevated was given, read now: just below, $script:Elevated - which at this level is the very
+# same variable - becomes whether this process has administrator rights.
+$script:ElevatedSwitch = [bool]$Elevated
 
 # Who this window works for. An ordinary window works for the account running it. A window opened with
 # administrator rights works for the account that asked for them - if that is said, and said properly;
@@ -158,7 +161,7 @@ function Exit-QuietpaneMutex {
 # The command line: no window. It holds the same one-at-a-time mutex, so it can never make changes while
 # a window does, and it never asks for administrator rights (Invoke-QpCommandLine).
 if ($script:CommandLine) {
-    if ($SelfTest -or $Scan -or $Minimized -or $Watch -or $Elevated -or $ForUser -or $Tab -or $Tick -or $Pending) {
+    if ($SelfTest -or $Scan -or $Minimized -or $Watch -or $script:ElevatedSwitch -or $ForUser -or $Tab -or $Tick -or $Pending) {
         Write-QpLog '-Apply, -Config and -Undo run on their own, without the window''s switches. Nothing was changed.' 'ERROR'
         exit 2
     }
