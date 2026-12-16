@@ -1356,7 +1356,8 @@ Test-Case 'reading the PC in four groups side by side gives exactly the same ans
         $same = @($keys | Where-Object { (Shape $a $_) -ceq (Shape $b $_) })
         '{0}|{1}|{2}' -f ($keys -join ','), ($same.Count -eq $keys.Count), (($a.Problems -join ';') -ceq ($b.Problems -join ';'))
     } -args (Join-Path $root 'src\Quietpane.psm1') 2>&1 | Out-String
-    $out.Trim() -eq 'Addons,Apps,Cleanup,Devices,InstalledApps,Limited,Policy,Privacy,Problems,Restore,SignIn,Startup,Vendors|True|True'
+    # Customize (4.0) is the Personalize page's settings.
+    $out.Trim() -eq 'Addons,Apps,Cleanup,Customize,Devices,InstalledApps,Limited,Policy,Privacy,Problems,Restore,SignIn,Startup,Vendors|True|True'
 }
 Test-Case 'asking Task Scheduler directly lists exactly the tasks Get-ScheduledTask lists' {
     # Names and whether each is switched off; "running" or "ready" can change between the two reads.
