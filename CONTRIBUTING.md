@@ -123,7 +123,7 @@ and the budget is how that promise is kept.
 - **Try the window without showing it:** `.\Quietpane.ps1 -SelfTest`.
 - **Run the checks:** `powershell -ExecutionPolicy Bypass -File tests\Run-QuietpaneTests.ps1`.
   Without administrator rights **361 checks pass and 15 are skipped**. The
-  [README](README.md#for-developers) has the elevated recipe for the rest.
+  [full guide](docs/GUIDE.md#for-developers) has the elevated recipe for the rest.
 - **Use Preview first.** If a change alters what happens to a PC, exercise it through Preview before
   proposing it. Preview is what stands between a person and a surprise.
 

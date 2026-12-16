@@ -1,6 +1,6 @@
 # Can I trust Quietpane?
 
-**Last checked: 2 October 2026**
+**Last checked: 16 December 2026**
 
 You should not have to trust Quietpane just because its website or README says it is safe.
 
@@ -18,25 +18,29 @@ Quietpane:
 - keeps restore points for changes that can be undone;
 - labels the few actions that cannot be undone;
 - ships as readable PowerShell and source C# - no `.exe` or precompiled binary;
-- leaves Defender, SmartScreen, the firewall and Windows Update enabled.
+- leaves Defender, SmartScreen, the firewall and Windows Update enabled. If you ask, it can make Windows Update wait for new features, or not restart by itself while you're signed in.
 
 It can ask Microsoft Defender to scan or remove one of Defender's own detections, but only when you choose that action.
 
+**Use it at your own risk.** Quietpane changes Windows settings and can remove apps and files. It is provided as is, without warranty ([Terms](TERMS.md)). Keep your own backup of anything important. As of 16 December 2026, no one has reported data loss in this repository's issues.
+
 ## The current download
 
-The current public release is **Quietpane v2.1.0**, published on 1 October 2026.
+The current public release is **Quietpane v2.3.1**, published on 4 November 2026.
 
 Source commit:
 
-`aebdc33b2842ae9dd6d0f1d67710dd95177f7bb5`
+`d10880cfe4c7d76f7cac902e56b59596e13bd06b`
 
 SHA256 of the published `Quietpane.zip`:
 
-`C7126A133C6476C76C1A950ED9BB34D26BC01EA3D8466F048574A0CBD064FD87`
+`A53F9709F69F6B2ED87337275F089C7DD77F1C1476B778681B3F12205B7351E3`
+
+It was built from its version tag by GitHub Actions ([the run](https://github.com/kgntmr/quietpane/actions/runs/41933689999)), and its `PROVENANCE.txt` on the release page records the same commit and hash.
 
 You can compare that hash with the ZIP you downloaded. [SECURITY.md](SECURITY.md#check-that-your-download-is-genuine) explains how.
 
-The code in the repository has moved on since that release, mainly with documentation and CI changes. The version number above refers to the ZIP currently published on the Releases page.
+The code in the repository has moved on since that release, towards Quietpane 3.0 (see below). The version number above refers to the ZIP currently published on the Releases page.
 
 ## What the tests actually say
 
@@ -51,6 +55,8 @@ With administrator rights:
 **339 passed, 0 failed, 2 skipped**
 
 The skipped tests are named in the published output. They are not counted as passes.
+
+For the code in this repository now (3.0, not yet released), GitHub Actions runs the full suite with administrator rights on Windows for every change to the pull request. The latest run, on 16 December 2026: **402 passed, 0 failed, 3 skipped**.
 
 You can read the actual results:
 
@@ -88,7 +94,7 @@ It has no Quietpane account, advertising, analytics, crash reporting or telemetr
 
 When you press a link such as **Look for a newer version**, Quietpane tells Windows to open the page in your normal browser. Your browser then goes online as normal. Quietpane does not secretly download an update itself.
 
-You can also check this yourself with the source search and Resource Monitor steps in [README.md](README.md#verify-it-yourself).
+You can also check this yourself with the source search and Resource Monitor steps in [the full guide](docs/GUIDE.md#verify-it-yourself).
 
 ## What still is not verified
 
@@ -122,13 +128,17 @@ Do not turn off SmartScreen, Smart App Control or antivirus protection just to r
 
 ### The release ZIP
 
-The public v2.1.0 ZIP was built on the maintainer's PC and uploaded manually.
+Releases are now built by GitHub Actions from their version tag (v2.3.1 was) after the Windows checks pass. The workflow attaches the deterministic ZIP, its checksum and a provenance record to a draft release, and publishing it stays a human decision.
 
-GitHub Actions can build a deterministic ZIP, but the published v2.1.0 download is **not** that CI artifact. A release workflow now exists for future version tags: after the same checks pass, it attaches the Actions-built ZIP, checksum and provenance record to a draft release for human review. As of 3 October 2026, Actions jobs are failing before any workflow steps start, so that future-release path has not yet produced a public release.
-
-The published v2.1.0 ZIP is not byte-for-byte reproducible from a fresh checkout because that older build path kept source timestamps in the archive. The new build script fixes entry order and metadata and self-checks timestamp independence for future releases.
+The older v2.1.0 ZIP was built on the maintainer's PC and uploaded manually, and is not byte-for-byte reproducible from a fresh checkout because that build kept source timestamps in the archive. The current build script fixes entry order and metadata and checks that timestamps make no difference.
 
 Those are things we want to improve, not things we pretend are already solved.
+
+### The next version (3.0)
+
+The code in this repository is moving towards Quietpane 3.0. It brings in Win11Debloat's settings as Quietpane's own lists, a Personalize page, a command line, files of saved choices, and changes for another account or for new accounts from an admin shell. None of that is in the published v2.1.0 download.
+
+What 3.0 adds is reviewed in the [3.0 Security Addendum](docs/security/audits/2026-12-quietpane-3.0-security-addendum.md). Its automated tests run with administrator rights on GitHub Actions. The checks it still needs on a real PC are listed there: the suite without administrator rights, a real second account, a real Sysprep, and turning Windows Subsystem for Linux and Windows Sandbox on and off on real hardware. Until they are done, they stay listed as outstanding.
 
 ### Independent review
 
@@ -150,7 +160,7 @@ Quietpane also has a GitHub Actions test workflow. It is configured to run on:
 - pull requests targeting `main`;
 - manual runs.
 
-At the moment, GitHub Actions is disabled at the account level, so those hosted checks cannot currently act as a merge gate. Local Windows tests are being used until Actions is enabled again.
+Those checks run on GitHub Actions, and every run also saves a picture of each page in light and dark, so changes to the window can be seen as well as tested.
 
 ## Why publish all of this?
 

@@ -87,7 +87,18 @@ jobs:
 
       - name: Run the checks
         shell: powershell
+        env:
+          # The self-test's pictures of every page, light and dark, kept below so the look can be checked by eye.
+          QP_PAGES_OUT: ${{ runner.temp }}\quietpane-pages
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\Run-QuietpaneTests.ps1
+
+      - name: Keep the page pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Quietpane-pages
+          path: ${{ runner.temp }}/quietpane-pages
+          if-no-files-found: warn
 
       - name: Build the download
         shell: powershell

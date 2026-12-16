@@ -22,6 +22,17 @@
                                                  -SnapshotWidth / -SnapshotHeight choose its size
         .\Quietpane.ps1 -SelfTest -Theme Dark    build it in the dark colours (the self-test is light unless told)
 
+    Without a window (3.0). These go through the same checks as the window's Apply, as one batch in one
+    restore point. They never ask for administrator rights: run them from an admin shell for those.
+        .\Quietpane.ps1 -Apply tel.policy,fe.extensions    make these choices (ids from the catalogs)
+        .\Quietpane.ps1 -Config choices.json     make the choices in a file saved from Settings
+        .\Quietpane.ps1 -Undo                    undo the newest restore point this shell may undo
+        Add -Preview to any of them to see what would happen without changing anything.
+        From an admin shell, add -ForAccount <SID> to make -Apply or -Config choices for another account
+        on this PC, or -NewUsers for the Default profile new accounts are copied from (Sysprep). Only an
+        account's own settings are made that way; -Undo then finds the account in its restore point.
+        Exit codes: 0 done, 1 some of it not done, 2 nothing done, 3 Quietpane is already open.
+
     Privacy: this app collects nothing and makes no network connections. See PRIVACY.md.
 
     When a change needs administrator rights, Quietpane asks Windows to open it again with them, using
@@ -38,6 +49,13 @@ param(
     [int]$SnapshotWidth = 0,
     [int]$SnapshotHeight = 0,
     [ValidateSet('', 'Light', 'Dark')][string]$Theme = '',
+    # Without a window (3.0): see above. Checked exactly as the window's Apply is.
+    [string]$Apply = '',
+    [string]$Config = '',
+    [switch]$Undo,
+    [switch]$Preview,
+    [string]$ForAccount = '',
+    [switch]$NewUsers,
     # Opened with administrator rights by Quietpane itself. All of these are untrusted: they are checked
     # by Test-QpElevationArguments, and they can only ever change what the window shows.
     [switch]$Elevated,
@@ -62,6 +80,11 @@ Import-Module $modulePath -Force
 # A window built only to be tested keeps its own store, even with administrator rights.
 if ($SelfTest) { Use-QpSelfTestStores }
 $info = Get-QpInfo
+# Asked to work without a window: -Apply, -Config, -Undo (or -Preview on its own, which is then refused).
+$script:CommandLine = [bool]($Apply -or $Config -or $Undo -or $Preview -or $ForAccount -or $NewUsers)
+# Whether -Elevated was given, read now: just below, $script:Elevated - which at this level is the very
+# same variable - becomes whether this process has administrator rights.
+$script:ElevatedSwitch = [bool]$Elevated
 
 # Who this window works for. An ordinary window works for the account running it. A window opened with
 # administrator rights works for the account that asked for them - if that is said, and said properly;
@@ -70,7 +93,8 @@ $info = Get-QpInfo
 $script:Elevated = Test-IsAdmin
 $script:MySid = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $script:Asked = Test-QpElevationArguments -ForUser $ForUser -Tab $Tab -Tick $Tick -Pending $Pending
-if (-not $script:Elevated -or $SelfTest) { Set-QpActor -RequesterSid $script:MySid.Value }
+# The command line works for whoever runs it - in an admin shell too: that is the account typing.
+if (-not $script:Elevated -or $SelfTest -or $script:CommandLine) { Set-QpActor -RequesterSid $script:MySid.Value }
 else { Set-QpActor -RequesterSid $script:Asked.RequesterSid }
 $script:ActorSid = (Get-QpActor).RequesterSid
 $script:OtherAccount = $script:Elevated -and -not (Test-QpSameUser)
@@ -80,7 +104,7 @@ $script:OtherAccount = $script:Elevated -and -not (Test-QpSameUser)
 # by an administrator, so starting it is safe. The copy itself is never redirected, so this cannot go
 # round in a circle; and a window Quietpane opened with administrator rights is never redirected either,
 # because the window that asked for it already chose which copy to open.
-if (-not $SelfTest -and -not $Scan -and -not $Elevated) {
+if (-not $SelfTest -and -not $Scan -and -not $Elevated -and -not $script:CommandLine) {
     $newer = $null
     try { $newer = Get-QpNewerInstalledCopy -Running $PSScriptRoot } catch { }
     if ($newer) {
@@ -133,6 +157,20 @@ function Exit-QuietpaneMutex {
     if (-not $script:OnlyInstance) { return }
     [void]$script:MutexThreads.Add([System.Threading.Thread]::CurrentThread.ManagedThreadId)
     try { $script:OnlyInstance.ReleaseMutex() } catch { }
+}
+# The command line: no window. It holds the same one-at-a-time mutex, so it can never make changes while
+# a window does, and it never asks for administrator rights (Invoke-QpCommandLine).
+if ($script:CommandLine) {
+    if ($SelfTest -or $Scan -or $Minimized -or $Watch -or $script:ElevatedSwitch -or $ForUser -or $Tab -or $Tick -or $Pending) {
+        Write-QpLog '-Apply, -Config and -Undo run on their own, without the window''s switches. Nothing was changed.' 'ERROR'
+        exit 2
+    }
+    if (-not (Enter-QuietpaneMutex 0)) { Write-QpLog 'Quietpane is already open. Close it, then run this again. Nothing was changed.' 'ERROR'; exit 3 }
+    $code = 1
+    try { $code = [int]@(Invoke-QpCommandLine -Apply $Apply -Config $Config -Undo:$Undo -Preview:$Preview -ForAccount $ForAccount -NewUsers:$NewUsers)[-1] }
+    catch { Write-QpLog "Stopped: $($_.Exception.Message)" 'ERROR' }
+    finally { Exit-QuietpaneMutex }
+    exit $code
 }
 if (-not $SelfTest -and -not $Scan) {
     # Opened by a Quietpane asking for administrator rights: that window lets go of the mutex a moment
@@ -207,23 +245,23 @@ if (-not $SelfTest) {
     } catch { }
 }
 
-# KomodoWorks palette (from komodoworks.com): bg #FAF6EC, anchor #0F1B1C, accent #FFB627,
-# secondary #1FA187 / readable #117A68, error #A83232. Muted text is #66706F, the lightest grey that
-# still passes WCAG AA (4.5:1) on the cream background. Headings Fraunces, body Sora
-# (falls back to Georgia / Segoe UI when those fonts are not installed - no web fonts are downloaded).
+# The Windows 11 look: Windows' own greys for the window and its cards (light and dark), Segoe UI
+# Variable for all type (Segoe UI where it is not installed - nothing is downloaded), and the house teal
+# #117A68 as the one accent, as Windows uses its own accent colour. The KomodoWorks logo stays.
 
 # ------------------------------------------------------------------ light and dark
 #
-# Every colour in the window is asked for by its light-mode hex - '#FFFDF8' for a card, '#0F1B1C' for
-# text - and always has been. That hex is now a name as well as a colour: this table says what each
-# one becomes in the dark, and Get-Brush hands out ONE shared brush per name. Every card holds the same
+# Every colour in the window is asked for by a name that is an old light-mode hex - '#FFFDF8' for a
+# card, '#0F1B1C' for text. The name stays put; this table says what each one is in the light and in
+# the dark (since 4.0, Windows' own greys rather than the cream it was named after), and Get-Brush
+# hands out ONE shared brush per name. Every card holds the same
 # card brush, so switching theme is a matter of recolouring a few dozen brushes in place, and WPF
 # repaints everything that uses them. Nothing is rebuilt and nothing has to be found first.
 #
-# The light values are exactly the colours the window always had, so light mode is unchanged. The
-# dark values follow the scan report's own dark mode, so the window and the report match. Text colours
-# were checked for 4.5:1 against every dark surface they sit on; chart colours were put through the
-# palette checker for a dark background rather than chosen by eye.
+# Surfaces and text follow Windows 11 Settings: a grey window with slightly lighter cards in the light,
+# near-black greys in the dark. Every text colour is checked for 4.5:1 against both surfaces in both
+# modes (the tests do it from this table); the amber text is a shade darker than the amber bar so it
+# still reads on the grey. Chart colours keep the values the palette checker chose.
 #
 # A few names are not hexes. A colour used for two jobs cannot always do both in the dark: the house
 # teal is text AND a bar, and dark text wants to be light while a bar wants to be quieter. So bars ask
@@ -231,27 +269,27 @@ if (-not $SelfTest) {
 # Critical red) - same colours in the light, their own colours in the dark.
 $script:Palette = [ordered]@{
     # surfaces
-    '#FAF6EC' = @{ Light = '#FAF6EC'; Dark = '#132122' }   # window
-    '#FFFDF8' = @{ Light = '#FFFDF8'; Dark = '#1A2B2C' }   # cards
-    '#E6DFCC' = @{ Light = '#E6DFCC'; Dark = '#2C4243' }   # lines and borders
-    '#EDE6D5' = @{ Light = '#EDE6D5'; Dark = '#2A3D3E' }   # the empty part of a bar
-    '#EFE7D3' = @{ Light = '#EFE7D3'; Dark = '#243738' }   # hover
-    '#E6DCC3' = @{ Light = '#E6DCC3'; Dark = '#2F4546' }   # pressed
+    '#FAF6EC' = @{ Light = '#F3F3F3'; Dark = '#202020' }   # window
+    '#FFFDF8' = @{ Light = '#FBFBFB'; Dark = '#2B2B2B' }   # cards
+    '#E6DFCC' = @{ Light = '#E5E5E5'; Dark = '#3B3B3B' }   # lines and borders
+    '#EDE6D5' = @{ Light = '#E3E3E3'; Dark = '#3D3D3D' }   # the empty part of a bar
+    '#EFE7D3' = @{ Light = '#EAEAEA'; Dark = '#333333' }   # hover
+    '#E6DCC3' = @{ Light = '#E0E0E0'; Dark = '#3A3A3A' }   # pressed
     '#FFF4DC' = @{ Light = '#FFF4DC'; Dark = '#2E2710' }   # the warm "came back" note
     '#EAF5F1' = @{ Light = '#EAF5F1'; Dark = '#133A33' }   # the mint "all done" note
     # text
-    '#0F1B1C' = @{ Light = '#0F1B1C'; Dark = '#F2EEE3' }
-    '#4B5B5C' = @{ Light = '#4B5B5C'; Dark = '#B8C4C2' }
-    '#66706F' = @{ Light = '#66706F'; Dark = '#97A3A1' }
-    '#8C9694' = @{ Light = '#8C9694'; Dark = '#7E8B89' }   # trend lines and the notch on a bar
-    '#B9C0BE' = @{ Light = '#B9C0BE'; Dark = '#5A6867' }   # an empty legend key
+    '#0F1B1C' = @{ Light = '#1A1A1A'; Dark = '#FFFFFF' }
+    '#4B5B5C' = @{ Light = '#484848'; Dark = '#CFCFCF' }
+    '#66706F' = @{ Light = '#5E5E5E'; Dark = '#A8A8A8' }
+    '#8C9694' = @{ Light = '#8A8A8A'; Dark = '#7D7D7D' }   # trend lines, the notch on a bar, a switch that is off
+    '#B9C0BE' = @{ Light = '#C2C2C2'; Dark = '#5C5C5C' }   # an empty legend key
     # meaning: good, watch, serious - brighter in the dark so they still read on it
     '#117A68' = @{ Light = '#117A68'; Dark = '#3DC2A5' }
     '#1FA187' = @{ Light = '#1FA187'; Dark = '#1E9C82' }
-    '#9A6700' = @{ Light = '#9A6700'; Dark = '#E8B04A' }
+    '#9A6700' = @{ Light = '#8A5C00'; Dark = '#E8B04A' }
     '#A83232' = @{ Light = '#A83232'; Dark = '#FF8A80' }
     '#7B1D1D' = @{ Light = '#7B1D1D'; Dark = '#FF6F6F' }
-    '#6E695C' = @{ Light = '#6E695C'; Dark = '#A9A393' }
+    '#6E695C' = @{ Light = '#666666'; Dark = '#A6A6A6' }
     '#A02020' = @{ Light = '#A02020'; Dark = '#D85550' }
     # bars: their own names, because a bar and a line of text want different things in the dark
     'bar.ok'    = @{ Light = '#117A68'; Dark = '#1E9C82' }
@@ -267,7 +305,15 @@ $script:Palette = [ordered]@{
     '#CFAB60' = @{ Light = '#CFAB60'; Dark = '#7A5E22' }
     '#AB7409' = @{ Light = '#AB7409'; Dark = '#C08A1E' }
     '#5E3A03' = @{ Light = '#5E3A03'; Dark = '#F2C26B' }
-    # the same in both: the KomodoWorks amber, and the header and footer bands, which are dark anyway
+    # The accent: Quietpane's teal where Windows would put its own accent colour - the main button and
+    # the marker beside the page you are on. Dark text on the brighter teal of dark mode, as Windows does.
+    'accent.fill'    = @{ Light = '#117A68'; Dark = '#3DC2A5' }
+    'accent.hover'   = @{ Light = '#0E6A5A'; Dark = '#55CDB2' }
+    'accent.pressed' = @{ Light = '#0B5A4C'; Dark = '#33A88F' }
+    'accent.text'    = @{ Light = '#FFFFFF'; Dark = '#101010' }
+    # the page you are on, in the navigation pane
+    'nav.selected'   = @{ Light = '#E6E6E6'; Dark = '#2D2D2D' }
+    # the same in both: the KomodoWorks amber, and the log box, which stays dark like a console
     '#FFB627' = @{ Light = '#FFB627'; Dark = '#FFB627' }
     '#FFC75A' = @{ Light = '#FFC75A'; Dark = '#FFC75A' }
     '#F0A416' = @{ Light = '#F0A416'; Dark = '#F0A416' }
@@ -343,10 +389,10 @@ function Set-WindowColours {
     #>
     if (-not $window) { return }
     foreach ($key in @($script:Palette.Keys)) {
-        if ($key -match '^#([0-9A-F]{6})$') {
-            $c = [System.Windows.Media.ColorConverter]::ConvertFromString($script:Palette[$key][$script:ActiveTheme])
-            $window.Resources['Qp_' + $Matches[1]] = [System.Windows.Media.Brush](New-Object System.Windows.Media.SolidColorBrush $c)
-        }
+        # '#117A68' is asked for as Qp_117A68, 'accent.fill' as Qp_accent_fill.
+        $name = if ($key -match '^#([0-9A-F]{6})$') { $Matches[1] } else { $key -replace '\.', '_' }
+        $c = [System.Windows.Media.ColorConverter]::ConvertFromString($script:Palette[$key][$script:ActiveTheme])
+        $window.Resources['Qp_' + $name] = [System.Windows.Media.Brush](New-Object System.Windows.Media.SolidColorBrush $c)
     }
 }
 
@@ -392,8 +438,8 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Quietpane - by KomodoWorks" Width="1100" Height="780" MinWidth="760" MinHeight="480"
-        WindowStartupLocation="CenterScreen" Background="{DynamicResource Qp_FAF6EC}" FontFamily="Sora, Segoe UI" Foreground="{DynamicResource Qp_0F1B1C}">
+        Title="Quietpane - by KomodoWorks" Width="1200" Height="780" MinWidth="760" MinHeight="480"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Qp_FAF6EC}" FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="{DynamicResource Qp_0F1B1C}">
   <Window.Resources>
     <SolidColorBrush x:Key="Anchor" Color="#0F1B1C"/>
     <SolidColorBrush x:Key="Accent" Color="#FFB627"/>
@@ -420,11 +466,281 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- Windows' own tick boxes, round buttons, lists and scroll bars are drawn in fixed light colours, which
+         turn into white squares and white-on-white text in the dark. These draw them from the theme instead. -->
     <Style TargetType="CheckBox">
       <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Padding" Value="2,0,0,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Grid Background="Transparent">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Border x:Name="Box" Width="18" Height="18" CornerRadius="4" BorderThickness="1.5" SnapsToDevicePixels="True"
+                      BorderBrush="{DynamicResource Qp_8C9694}" Background="{DynamicResource Qp_FFFDF8}"
+                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                <Grid>
+                  <Path x:Name="Tick" Data="M 3,7.5 L 6.5,11 L 12,4" Stroke="{DynamicResource Qp_accent_text}" StrokeThickness="2"
+                        StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+                  <Rectangle x:Name="Dash" Width="8" Height="2" RadiusX="1" RadiusY="1" Fill="{DynamicResource Qp_accent_text}" Visibility="Collapsed"/>
+                </Grid>
+              </Border>
+              <ContentPresenter Grid.Column="1" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Qp_4B5B5C}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="{x:Null}">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Dash" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Padding" Value="4,0,0,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Grid Background="Transparent">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid Width="18" Height="18" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                <Ellipse x:Name="Ring" StrokeThickness="1.5" Stroke="{DynamicResource Qp_8C9694}" Fill="{DynamicResource Qp_FFFDF8}"/>
+                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{DynamicResource Qp_accent_text}" Visibility="Collapsed"/>
+              </Grid>
+              <ContentPresenter Grid.Column="1" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Qp_4B5B5C}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Ring" Property="Fill" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="Expander">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Expander">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+              <DockPanel>
+                <ToggleButton x:Name="HeaderSite" DockPanel.Dock="Top" Cursor="Hand" FocusVisualStyle="{StaticResource FocusRing}"
+                              IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                              Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="{TemplateBinding Foreground}">
+                  <ToggleButton.Template>
+                    <ControlTemplate TargetType="ToggleButton">
+                      <Grid Background="Transparent" Margin="0,2">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="Chevron" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                   VerticalAlignment="Center" HorizontalAlignment="Left" Margin="2,0,0,0" Foreground="{DynamicResource Qp_4B5B5C}"/>
+                        <ContentPresenter Grid.Column="1" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chevron" Property="Text" Value="&#xE70D;"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource Qp_117A68}"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" Margin="{TemplateBinding Padding}" Focusable="False"
+                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsExpanded" Value="True"><Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ListBox">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Background" Value="{DynamicResource Qp_FFFDF8}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Qp_E6DFCC}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="2"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBox">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ScrollViewer Focusable="False"><ItemsPresenter/></ScrollViewer>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInset}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Grid Margin="0,1">
+              <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                <ContentPresenter VerticalAlignment="Center"/>
+              </Border>
+              <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Background="{DynamicResource Qp_accent_fill}" Visibility="Collapsed"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_EFE7D3}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_E6DCC3}"/>
+                <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Background" Value="{DynamicResource Qp_FFFDF8}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Qp_E6DFCC}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="10,5,32,5"/>
+      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton Focusable="False" ClickMode="Press" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" SnapsToDevicePixels="True">
+                      <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" HorizontalAlignment="Right"
+                                 VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource Qp_4B5B5C}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_EFE7D3}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
+              <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade"
+                     IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                <Border Margin="0,2,0,0" Padding="2" CornerRadius="4" BorderThickness="1" Background="{DynamicResource Qp_FFFDF8}" BorderBrush="{DynamicResource Qp_E6DFCC}"
+                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                  <ScrollViewer><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="Bd" Background="Transparent" CornerRadius="3" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_E6DCC3}"/></Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_EFE7D3}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource Qp_0F1B1C}"/>
+    </Style>
+    <!-- Thin scroll bars, as in Windows 11: a rounded thumb and nothing else. -->
+    <Style x:Key="QpScrollPage" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="IsTabStop" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="QpScrollThumb" TargetType="Thumb">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Border x:Name="T" CornerRadius="3" Background="{DynamicResource Qp_8C9694}"/>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="T" Property="Background" Value="{DynamicResource Qp_66706F}"/></Trigger>
+              <Trigger Property="IsDragging" Value="True"><Setter TargetName="T" Property="Background" Value="{DynamicResource Qp_4B5B5C}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="MinWidth" Value="0"/>
+      <Setter Property="Width" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Border Background="{TemplateBinding Background}" Padding="3,2">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource QpScrollPage}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource QpScrollPage}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource QpScrollThumb}"/></Track.Thumb>
+              </Track>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="MinHeight" Value="0"/>
+          <Setter Property="Height" Value="12"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Border Background="{TemplateBinding Background}" Padding="2,3">
+                  <Track x:Name="PART_Track">
+                    <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource QpScrollPage}" Command="ScrollBar.PageLeftCommand"/></Track.DecreaseRepeatButton>
+                    <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource QpScrollPage}" Command="ScrollBar.PageRightCommand"/></Track.IncreaseRepeatButton>
+                    <Track.Thumb><Thumb Style="{StaticResource QpScrollThumb}"/></Track.Thumb>
+                  </Track>
+                </Border>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
     </Style>
 
     <!-- An on/off switch. Only for a setting that takes effect the moment it is flipped; a list you tick
@@ -455,15 +771,15 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
       <Setter Property="Background" Value="{DynamicResource Qp_FFFDF8}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource Qp_0F1B1C}"/>
-      <Setter Property="BorderThickness" Value="1.5"/>
-      <Setter Property="Padding" Value="14,7"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Qp_E6DFCC}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="14,6"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="4"
                     BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
@@ -478,34 +794,64 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
     </Style>
 
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="#FFB627"/>
-      <Setter Property="BorderBrush" Value="#FFB627"/>
-      <Setter Property="Foreground" Value="#0F1B1C"/>
+      <Setter Property="Background" Value="{DynamicResource Qp_accent_fill}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Qp_accent_fill}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Qp_accent_text}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#FFC75A"/></Trigger>
-        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#F0A416"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Qp_accent_hover}"/><Setter Property="BorderBrush" Value="{DynamicResource Qp_accent_hover}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource Qp_accent_pressed}"/><Setter Property="BorderBrush" Value="{DynamicResource Qp_accent_pressed}"/></Trigger>
       </Style.Triggers>
     </Style>
 
+    <!-- The pages down the left: icons only, and their names slide out over the page while you point at
+         them or move into them with the keyboard (Set-NavOpen). Up and Down move between them. -->
+    <Style TargetType="TabControl">
+      <Setter Property="TabStripPlacement" Value="Left"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabControl">
+            <Grid KeyboardNavigation.TabNavigation="Local">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="64"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Border Grid.Column="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                      CornerRadius="8,0,0,0" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.DirectionalNavigation="Contained" KeyboardNavigation.TabIndex="2">
+                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+              </Border>
+              <Border x:Name="NavPane" Grid.ColumnSpan="2" HorizontalAlignment="Left" Panel.ZIndex="1" Background="{DynamicResource Qp_FAF6EC}"
+                      BorderBrush="{DynamicResource Qp_E6DFCC}" BorderThickness="0" CornerRadius="0,8,8,0" KeyboardNavigation.TabIndex="1">
+                <StackPanel x:Name="HeaderPanel" IsItemsHost="True" Margin="8,4,8,8" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+              </Border>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="TabItem">
-      <Setter Property="Foreground" Value="{DynamicResource Qp_4B5B5C}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="13.5"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TabItem">
-            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,3" Padding="14,9,14,7" Margin="0,0,2,0">
-              <ContentPresenter ContentSource="Header" HorizontalAlignment="Center"/>
-            </Border>
+            <Grid Margin="0,1,0,1" MinHeight="36">
+              <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="14,8,18,8">
+                <ContentPresenter ContentSource="Header" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+              </Border>
+              <Border x:Name="Marker" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center"
+                      Background="{DynamicResource Qp_accent_fill}" Visibility="Collapsed"/>
+            </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Qp_117A68}"/>
-                <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-              </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_EFE7D3}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_nav_selected}"/>
+                <Setter TargetName="Marker" Property="Visibility" Value="Visible"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -514,7 +860,7 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
     </Style>
 
     <Style TargetType="Hyperlink">
-      <Setter Property="Foreground" Value="#FFB627"/>
+      <Setter Property="Foreground" Value="{DynamicResource Qp_117A68}"/>
       <Setter Property="TextDecorations" Value="None"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Style.Triggers>
@@ -526,44 +872,25 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
 
   <DockPanel>
     <!-- Header -->
-    <Border DockPanel.Dock="Top" Background="#0F1B1C" Padding="20,12">
+    <Border DockPanel.Dock="Top" Padding="16,10,20,8">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <Image x:Name="HeaderLogo" Width="48" Height="48" Margin="0,0,14,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"
+        <Image x:Name="HeaderLogo" Width="32" Height="32" Margin="0,0,12,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"
                AutomationProperties.Name="Quietpane emblem"/>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-          <TextBlock Text="Quietpane" Foreground="#FAF6EC" FontSize="25" FontWeight="SemiBold" FontFamily="Fraunces, Georgia"/>
-          <TextBlock Foreground="#C9C2B0" FontSize="12.5" TextWrapping="Wrap" Margin="0,2,0,0"
-                     Text="Switch off tracking, remove bloat, free up space. Nothing is collected and nothing leaves this PC."/>
-        </StackPanel>
-        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
-          <TextBlock HorizontalAlignment="Right" Foreground="#C9C2B0" FontSize="12.5">
-            <Run Text="Developed by "/><Hyperlink x:Name="LinkHeader" FontWeight="SemiBold">KomodoWorks.com</Hyperlink>
-          </TextBlock>
-          <TextBlock HorizontalAlignment="Right" Foreground="#8FA3A0" FontSize="11.5" Margin="0,3,0,0" Text="Free - open source - no tracking"/>
-          <TextBlock x:Name="AdminNote" HorizontalAlignment="Right" Foreground="#FFB627" FontSize="11.5" FontWeight="SemiBold" Margin="0,3,0,0"
-                     Visibility="Collapsed" Text="Admin rights on until you close Quietpane"/>
-        </StackPanel>
+        <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Quietpane" Foreground="{DynamicResource Qp_0F1B1C}" FontSize="20" FontWeight="SemiBold"
+                   FontFamily="Segoe UI Variable Display, Segoe UI"/>
+        <TextBlock x:Name="AdminNote" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource Qp_9A6700}" FontSize="11.5" FontWeight="SemiBold"
+                   Visibility="Collapsed" Text="Admin rights on until you close Quietpane"/>
       </Grid>
     </Border>
 
-    <!-- Brand strip (bottom edge) -->
-    <Border DockPanel.Dock="Bottom" Background="#0F1B1C" Padding="16,6">
-      <TextBlock HorizontalAlignment="Center" Foreground="#C9C2B0" FontSize="12">
-        <Run Text="Developed by "/><Hyperlink x:Name="LinkFooter" FontWeight="SemiBold">KomodoWorks.com</Hyperlink>
-        <Run Text="   |   "/><Hyperlink x:Name="LinkPrivacy">Privacy</Hyperlink>
-        <Run Text="   |   "/><Hyperlink x:Name="LinkTerms">Terms</Hyperlink>
-        <Run Text="   |   "/><Hyperlink x:Name="LinkContact">Contact</Hyperlink>
-        <Run x:Name="VersionRun" Text="   |   v1.0.0   |   No data leaves this PC"/>
-      </TextBlock>
-    </Border>
-
     <!-- Action bar -->
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Qp_FFFDF8}" BorderBrush="{DynamicResource Qp_E6DFCC}" BorderThickness="0,1,0,0" Padding="16,10">
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Qp_FFFDF8}" BorderBrush="{DynamicResource Qp_E6DFCC}" BorderThickness="1" CornerRadius="8"
+            Margin="8,6,12,10" Padding="16,10">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*"/>
@@ -589,7 +916,7 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
         <RowDefinition Height="6"/>
         <RowDefinition x:Name="LogRow" Height="0"/>
       </Grid.RowDefinitions>
-      <TabControl x:Name="Tabs" Margin="14,12,14,4" Padding="0" Background="{DynamicResource Qp_FFFDF8}" BorderBrush="{DynamicResource Qp_E6DFCC}" BorderThickness="1"/>
+      <TabControl x:Name="Tabs" Margin="0,4,0,0" Padding="0" Background="Transparent" BorderThickness="0"/>
       <GridSplitter x:Name="LogSplitter" Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" Visibility="Collapsed"/>
       <TextBox x:Name="LogBox" Grid.Row="2" Margin="14,0,14,12" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
                AutomationProperties.Name="Details: what Quietpane has done"
@@ -615,7 +942,6 @@ try {
     if ($work.Height -gt 200 -and $window.Height -gt ($work.Height - 40)) { $window.Height = [math]::Max(480, $work.Height - 40) }
 } catch { }
 
-$window.Add_SizeChanged({ Update-TabIcons $window.ActualWidth })
 
 # Started at sign-in: wait on the taskbar without taking the focus, and do nothing until clicked.
 if ($Minimized -and -not $SelfTest) { $window.WindowState = 'Minimized'; $window.ShowActivated = $false }
@@ -639,7 +965,6 @@ $window.Dispatcher.add_UnhandledException({
 
 $ui = @{}
 foreach ($n in 'Tabs', 'LogBox', 'Status', 'BtnRecommended', 'BtnNone', 'BtnPreview', 'BtnApply', 'HeaderLogo',
-               'LinkHeader', 'LinkFooter', 'LinkPrivacy', 'LinkTerms', 'LinkContact', 'VersionRun',
                'LinkDetails', 'AdvancedButtons', 'LogRow', 'LogSplitter', 'StatusLine', 'AdminNote') { $ui[$n] = $window.FindName($n) }
 # A window with administrator rights says so, in its title and at the top, for as long as it is open.
 $script:TitleBase = if ($script:Elevated -and -not $SelfTest) { 'Quietpane - by KomodoWorks (admin)' } else { 'Quietpane - by KomodoWorks' }
@@ -667,6 +992,15 @@ $thickConv = New-Object System.Windows.ThicknessConverter
 # would otherwise read as numbers and refuse, so the window could not be built at all.
 function Get-Thick([string]$Value) { $thickConv.ConvertFromInvariantString($Value) }
 
+function Set-CardLook($Border, [string]$Padding = '') {
+    <# A Windows 11 card: the card colour, a thin line round it, rounded corners. Every card, row and box uses it. #>
+    $Border.Background = Get-Brush '#FFFDF8'
+    $Border.BorderBrush = Get-Brush '#E6DFCC'
+    $Border.BorderThickness = Get-Thick '1'
+    $Border.CornerRadius = New-Object System.Windows.CornerRadius 4
+    if ($Padding) { $Border.Padding = Get-Thick $Padding }
+}
+
 function Get-Bitmap([string]$Path) {
     if (-not (Test-Path $Path)) { return $null }
     $bi = New-Object System.Windows.Media.Imaging.BitmapImage
@@ -681,7 +1015,6 @@ $logo = Get-Bitmap $info.LogoPath
 if ($logo) { $ui.HeaderLogo.Source = $logo; $window.Icon = $logo }
 # The .ico holds every size Windows asks for (title bar, Alt+Tab, taskbar), so each one stays sharp.
 try { $window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]$info.IconPath, 'None', 'OnLoad') } catch { }
-$ui.VersionRun.Text = "   |   v$($info.Version)   |   No data leaves this PC"
 
 function New-Text {
     param([string]$Text, [double]$Size = 13, [string]$Weight = 'Normal', [string]$Color = '#0F1B1C', [string]$Margin = '0,0,0,6', [string]$Font = '')
@@ -708,16 +1041,54 @@ function New-Button([string]$Text, [string]$Margin = '0,0,8,0', [switch]$Primary
 # on Windows 11, Segoe MDL2 Assets on 10 - the same code for the same picture in both), so there are no
 # image files. The codes are written as numbers to keep this file plain ASCII.
 $script:TabIcons = @{ home = 0xE80F; health = 0xE95E; scan = 0xEA18; privacy = 0xE890; vendors = 0xE774
-    apps = 0xE71D; cleanup = 0xEDA2; undo = 0xE7A7; about = 0xE713 }
+    apps = 0xE71D; customize = 0xE771; cleanup = 0xEDA2; undo = 0xE7A7; about = 0xE713 }
 $script:IconFont = New-Object System.Windows.Media.FontFamily('Segoe Fluent Icons, Segoe MDL2 Assets')
 $script:TabIconBlocks = New-Object System.Collections.ArrayList
+$script:TabWordBlocks = New-Object System.Collections.ArrayList
 $script:TabPanels = @{}
-# On a narrow window the icons step aside, so the nine tabs stay on one row instead of wrapping onto two
-# (which WPF does by shuffling the rows - the tab you are on jumps to the bottom).
-function Update-TabIcons([double]$Width) {
-    $show = if ($Width -ge 960) { 'Visible' } else { 'Collapsed' }
-    foreach ($i in $script:TabIconBlocks) { if ($i.Visibility -ne $show) { $i.Visibility = $show } }
+# The pane down the left shows only its icons, so the page keeps its room at any width. Pointing at it,
+# or moving into it with the keyboard, slides the pages' names out over the page - the page itself never
+# moves - and moving away hides them again. Screen readers always have the names.
+$script:NavPane = $null
+$script:NavOpen = $false
+$script:NavShadow = New-Object System.Windows.Media.Effects.DropShadowEffect -Property @{ BlurRadius = 18; ShadowDepth = 0; Opacity = 0.22; Color = [System.Windows.Media.Colors]::Black }
+# A short wait before opening, so a pointer passing over on its way somewhere else doesn't flash it open.
+$script:NavTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:NavTimer.Interval = [TimeSpan]::FromMilliseconds(150)
+
+function Set-NavOpen([bool]$Open) {
+    $script:NavOpen = $Open
+    $show = if ($Open) { 'Visible' } else { 'Collapsed' }
+    foreach ($w in $script:TabWordBlocks) { if ($w.Visibility -ne $show) { $w.Visibility = $show } }
+    $gap = if ($Open) { Get-Thick '0,1,12,0' } else { Get-Thick '0,1,0,0' }
+    foreach ($i in $script:TabIconBlocks) { $i.Margin = $gap }
+    if ($script:NavPane) {
+        $script:NavPane.BorderThickness = if ($Open) { Get-Thick '0,0,1,0' } else { Get-Thick '0' }
+        $script:NavPane.Effect = if ($Open) { $script:NavShadow } else { $null }
+        # Closed, it is exactly its column: an icon's own measure never spills a fraction over the page.
+        $script:NavPane.Width = if ($Open) { [double]::NaN } else { 64 }
+    }
 }
+
+function Initialize-NavPane {
+    [void]$ui.Tabs.ApplyTemplate()
+    $script:NavPane = $ui.Tabs.Template.FindName('NavPane', $ui.Tabs)
+    if (-not $script:NavPane) { return }
+    $script:NavTimer.Add_Tick({ $script:NavTimer.Stop(); if ($script:NavPane.IsMouseOver) { Set-NavOpen $true } })
+    $script:NavPane.Add_MouseEnter({ $script:NavTimer.Start() })
+    $script:NavPane.Add_MouseLeave({ $script:NavTimer.Stop(); Set-NavOpen $false })
+    # Open for the keyboard only: a click on a page also moves the focus here, and that mustn't keep it open.
+    $script:NavPane.Add_IsKeyboardFocusWithinChanged({
+        param($s, $e)
+        if ($e.NewValue) {
+            if ([System.Windows.Input.InputManager]::Current.MostRecentInputDevice -is [System.Windows.Input.KeyboardDevice]) { Set-NavOpen $true }
+        } elseif (-not $script:NavPane.IsMouseOver) { Set-NavOpen $false }
+    })
+    Set-NavOpen $false
+}
+
+# Kept for the self-tests and snapshots, which lay the window out at a given width: the pane looks the same at any.
+function Update-TabIcons([double]$Width) { Set-NavOpen $script:NavOpen }
 
 function New-TabPage {
     param([string]$Header, [string]$Key, [string]$Intro)
@@ -729,16 +1100,18 @@ function New-TabPage {
         $icon = New-Object System.Windows.Controls.TextBlock
         $icon.Text = [string][char]$script:TabIcons[$Key]
         $icon.FontFamily = $script:IconFont
-        $icon.FontSize = 15
+        $icon.FontSize = 16
         $icon.VerticalAlignment = 'Center'
-        $icon.Margin = Get-Thick '0,1,7,0'
+        $icon.Margin = if ($script:NavOpen) { Get-Thick '0,1,12,0' } else { Get-Thick '0,1,0,0' }
         [void]$head.Children.Add($icon)
         [void]$script:TabIconBlocks.Add($icon)
     }
     $word = New-Object System.Windows.Controls.TextBlock
     $word.Text = $Header
     $word.VerticalAlignment = 'Center'
+    if (-not $script:NavOpen) { $word.Visibility = 'Collapsed' }
     [void]$head.Children.Add($word)
+    [void]$script:TabWordBlocks.Add($word)
     $tab.Header = $head
     [System.Windows.Automation.AutomationProperties]::SetName($tab, $Header)
     $tab.Tag = $Key
@@ -748,8 +1121,13 @@ function New-TabPage {
     $sv.FocusVisualStyle = $window.FindResource('FocusRingInset')
     [System.Windows.Automation.AutomationProperties]::SetName($sv, "$Header page")
     $sp = New-Object System.Windows.Controls.StackPanel
-    $sp.Margin = Get-Thick '20,16,20,16'
-    if ($Intro) { [void]$sp.Children.Add((New-Text $Intro 13 'Normal' '#4B5B5C' '0,0,0,10')) }
+    $sp.Margin = Get-Thick '20,8,20,16'
+    if ($Key -ne 'home') {
+        $title = New-Text $Header 24 'SemiBold' '#0F1B1C' '0,0,0,10' 'Segoe UI Variable Display, Segoe UI'
+        if ($Intro) { Set-MoreInfo $title $Intro }
+        [void]$sp.Children.Add($title)
+    }
+    if ($Intro) { Set-MoreInfo $tab $Intro }
     $sv.Content = $sp
     $tab.Content = $sv
     [void]$ui.Tabs.Items.Add($tab)
@@ -757,7 +1135,9 @@ function New-TabPage {
     return $sp
 }
 
-function New-GroupHeader([string]$Text) { New-Text $Text 16 'SemiBold' '#117A68' '0,18,0,0' 'Fraunces, Georgia' }
+Initialize-NavPane
+
+function New-GroupHeader([string]$Text) { New-Text $Text 16 'SemiBold' '#0F1B1C' '0,18,0,0' 'Segoe UI Variable Display, Segoe UI' }
 
 function Set-MoreInfo($Element, [string]$Text) {
     <#
@@ -866,7 +1246,7 @@ function New-Gauge([string]$Title, [double]$Size = 136) {
     $fit.StretchDirection = 'DownOnly'
     $fit.Width = ($r - $thick / 2) * 2 - 14
     $fit.Height = 44
-    $value = New-Text '...' 30 'SemiBold' '#0F1B1C' '0' 'Fraunces, Georgia'
+    $value = New-Text '...' 30 'SemiBold' '#0F1B1C' '0' 'Segoe UI Variable Display, Segoe UI'
     $value.TextWrapping = 'NoWrap'
     $fit.Child = $value
     [System.Windows.Controls.Canvas]::SetLeft($fit, $c - $fit.Width / 2); [System.Windows.Controls.Canvas]::SetTop($fit, $c - 22)
@@ -886,7 +1266,7 @@ function New-BigNumber([string]$Title, [double]$Width = 214, [switch]$Card) {
     $sp = New-Object System.Windows.Controls.StackPanel
     $trackWidth = $Width - 14
     [void]$sp.Children.Add((New-Text $Title 11.5 'SemiBold' '#4B5B5C' '0,0,0,4'))
-    $value = New-Text '...' 30 'SemiBold' '#0F1B1C' '0,0,0,8' 'Fraunces, Georgia'
+    $value = New-Text '...' 30 'SemiBold' '#0F1B1C' '0,0,0,8' 'Segoe UI Variable Display, Segoe UI'
     [void]$sp.Children.Add($value)
     $track = New-Object System.Windows.Controls.Border
     $track.Height = 10
@@ -918,9 +1298,7 @@ function New-BigNumber([string]$Title, [double]$Width = 214, [switch]$Card) {
         $b.Width = $Width + 28
         $b.Padding = Get-Thick '14,12'
         $b.Margin = Get-Thick '0,0,12,12'
-        $b.Background = Get-Brush '#FFFDF8'
-        $b.BorderBrush = Get-Brush '#E6DFCC'
-        $b.BorderThickness = Get-Thick '1'
+        Set-CardLook $b
         $b.Child = $sp
         $outer = $b
     } else {
@@ -936,14 +1314,11 @@ function New-BigNumber([string]$Title, [double]$Width = 214, [switch]$Card) {
 function New-DetailsBox([string]$Title, [double]$Width = 0) {
     <# A titled list of name-and-value rows. It hides itself while it has no rows to show. #>
     $b = New-Object System.Windows.Controls.Border
-    $b.Background = Get-Brush '#FFFDF8'
-    $b.BorderBrush = Get-Brush '#E6DFCC'
-    $b.BorderThickness = Get-Thick '1'
-    $b.Padding = Get-Thick '14,10,14,4'
+    Set-CardLook $b '14,10,14,4'
     $b.Margin = Get-Thick '0,0,0,12'
     if ($Width -gt 0) { $b.Width = $Width }
     $sp = New-Object System.Windows.Controls.StackPanel
-    $head = New-Text $Title 14 'SemiBold' '#117A68' '0,0,0,4' 'Fraunces, Georgia'
+    $head = New-Text $Title 14 'SemiBold' '#0F1B1C' '0,0,0,4' 'Segoe UI Variable Display, Segoe UI'
     [void]$sp.Children.Add($head)
     $rows = New-Object System.Windows.Controls.StackPanel
     [void]$sp.Children.Add($rows)
@@ -1040,17 +1415,30 @@ function New-Switch([string]$Name) {
     return $cb
 }
 
-function New-SettingRow([string]$Label, [string]$Note, $Control) {
-    <# One setting: what it is (and a short note) on the left, the switch or choice on the right, a hairline below. #>
+function New-SettingRow([string]$Label, [string]$Note, $Control, [int]$Icon = 0) {
+    <#
+        One setting, as a Windows Settings card: an icon if it has one, what it is (and a short note), and
+        the switch or choice on the right.
+    #>
     $row = New-Object System.Windows.Controls.Border
-    $row.Padding = Get-Thick '0,10,0,10'
-    $row.BorderBrush = Get-Brush '#E6DFCC'
-    $row.BorderThickness = Get-Thick '0,0,0,1'
+    Set-CardLook $row '16,10,16,10'
+    $row.Margin = Get-Thick '0,0,0,4'
     $grid = New-Object System.Windows.Controls.Grid
-    foreach ($w in '*', 'Auto') { $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = $script:GridLength.ConvertFromInvariantString($w); [void]$grid.ColumnDefinitions.Add($cd) }
+    foreach ($w in 'Auto', '*', 'Auto') { $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = $script:GridLength.ConvertFromInvariantString($w); [void]$grid.ColumnDefinitions.Add($cd) }
+    if ($Icon) {
+        $glyph = New-Object System.Windows.Controls.TextBlock
+        $glyph.Text = [string][char]$Icon
+        $glyph.FontFamily = $script:IconFont
+        $glyph.FontSize = 18
+        $glyph.Foreground = Get-Brush '#0F1B1C'
+        $glyph.VerticalAlignment = 'Center'
+        $glyph.Margin = Get-Thick '0,0,16,0'
+        [void]$grid.Children.Add($glyph)
+    }
     $left = New-Object System.Windows.Controls.StackPanel
     $left.VerticalAlignment = 'Center'
     $left.Margin = Get-Thick '0,0,20,0'
+    [System.Windows.Controls.Grid]::SetColumn($left, 1)
     $name = New-Text $Label 13.5 'SemiBold' '#0F1B1C' '0'
     [void]$left.Children.Add($name)
     $noteBlock = New-Text $Note 12 'Normal' '#66706F' '0,2,0,0'
@@ -1058,7 +1446,7 @@ function New-SettingRow([string]$Label, [string]$Note, $Control) {
     [void]$left.Children.Add($noteBlock)
     [void]$grid.Children.Add($left)
     if ($Control) {
-        [System.Windows.Controls.Grid]::SetColumn($Control, 1)
+        [System.Windows.Controls.Grid]::SetColumn($Control, 2)
         $Control.VerticalAlignment = 'Center'
         [void]$grid.Children.Add($Control)
     }
@@ -1074,6 +1462,7 @@ $script:GlanceOrder = @{
     privacy = 'addons', 'devices', 'settings'
     vendors = 'brands', 'open'
     apps    = 'startup', 'remove'
+    customize = 'set'
     cleanup = 'drive', 'leftovers'
     undo    = 'points', 'newest'
 }
@@ -1097,14 +1486,16 @@ function Set-Glance([string]$Tab, [string]$Key, [string]$Label, $Value, $Ratio =
 }
 
 $script:Options = @{}
-foreach ($k in 'privacy', 'devices', 'extensions', 'vendors', 'apps', 'startup', 'cleanup') { $script:Options[$k] = New-Object System.Collections.ArrayList }
+foreach ($k in 'privacy', 'devices', 'extensions', 'vendors', 'apps', 'startup', 'customize', 'cleanup') { $script:Options[$k] = New-Object System.Collections.ArrayList }
 
 function Add-Option {
     <#
         One tick box. -Short is the few words shown under it; the full -Description then waits one hover
-        away. Without -Short, the description is shown as it is.
+        away. Without -Short, the description is shown as it is. -Compact shows the name alone, and
+        everything else one hover away - except a -Short that is a warning or (-ShortIsStatus) says how
+        the item stands, which always stays in view.
     #>
-    param($Panel, [string]$Key, [string]$Id, [string]$Title, [string]$Description, [bool]$Recommended, [string]$Short = '', [switch]$Compact)
+    param($Panel, [string]$Key, [string]$Id, [string]$Title, [string]$Description, [bool]$Recommended, [string]$Short = '', [switch]$Compact, [switch]$ShortIsStatus)
     $cb = New-Object System.Windows.Controls.CheckBox
     $cb.Tag = $Id
     $cb.VerticalContentAlignment = 'Center'
@@ -1113,30 +1504,34 @@ function Add-Option {
     # Keep the Apply button's count honest as things are ticked and unticked.
     $cb.Add_Checked({ Update-TickCount })
     $cb.Add_Unchecked({ Update-TickCount })
-    # One row per choice, with a hairline under it, so a long list reads as a list rather than a page.
+    # One card per choice, as in Windows Settings, so a long list reads as a list rather than a page.
     $row = New-Object System.Windows.Controls.Border
-    $row.Padding = Get-Thick '0,8,0,8'
-    $row.BorderBrush = Get-Brush '#E6DFCC'
-    $row.BorderThickness = Get-Thick '0,0,0,1'
+    Set-CardLook $row '14,9,14,9'
+    $row.Margin = Get-Thick '0,0,0,4'
     $rowStack = New-Object System.Windows.Controls.StackPanel
     [void]$rowStack.Children.Add($cb)
     $row.Child = $rowStack
     [void]$Panel.Children.Add($row)
-    $shown = if ($Short) { $Short } elseif ($Compact) { '' } else { $Description }
+    $warning = $Short -match '^Warning'
+    $shown = if ($Compact) { if ($warning -or $ShortIsStatus) { $Short } else { '' } } elseif ($Short) { $Short } else { $Description }
     if ($shown) {
-        $desc = New-Text $shown 12.5 'Normal' '#66706F' '22,2,0,0'
+        $desc = New-Text $shown 12.5 'Normal' $(if ($warning) { '#9A6700' } else { '#66706F' }) '22,2,0,0'
         [void]$rowStack.Children.Add($desc)
         if ($Short -and $Description -and $Description -ne $Short) { Set-MoreInfo $cb $Description; Set-MoreInfo $desc $Description }
     }
-    if ($Compact -and $Description) { Set-MoreInfo $cb $Description }
+    if ($Compact -and -not $shown) {
+        $more = if ($Short -and $Description -and -not $Description.Contains($Short)) { "$Short $Description" } elseif ($Description) { $Description } else { $Short }
+        if ($more) { Set-MoreInfo $cb $more }
+    }
     [void]$script:Options[$Key].Add([pscustomobject]@{ Id = $Id; CheckBox = $cb; Recommended = $Recommended; Label = $label; Title = $Title; Status = 'Unknown'; NeedsAdmin = $false })
 }
 
 # ------------------------------------------------------------------ tabs
 # 0. Home - the one-click screen for everyone
 $homePanel = New-TabPage 'Home' 'home' ''
-[void]$homePanel.Children.Add((New-Text 'Make this PC yours again.' 28 'SemiBold' '#0F1B1C' '0,4,0,6' 'Fraunces, Georgia'))
-[void]$homePanel.Children.Add((New-Text 'Review this PC, then Preview or Apply. Reversible changes can be undone.' 14.5 'Normal' '#4B5B5C' '0,0,0,18'))
+$homeTitle = New-Text 'Make this PC yours again.' 28 'SemiBold' '#0F1B1C' '0,4,0,18' 'Segoe UI Variable Display, Segoe UI'
+Set-MoreInfo $homeTitle 'Review this PC, then Preview or Apply. Reversible changes can be undone.'
+[void]$homePanel.Children.Add($homeTitle)
 
 function New-Card([string]$Title) {
     $b = New-Object System.Windows.Controls.Border
@@ -1145,14 +1540,12 @@ function New-Card([string]$Title) {
     $b.MinHeight = 96
     $b.Padding = Get-Thick '14,12'
     $b.Margin = Get-Thick '0,0,12,12'
-    $b.Background = Get-Brush '#FAF6EC'
-    $b.BorderBrush = Get-Brush '#E6DFCC'
-    $b.BorderThickness = Get-Thick '1'
+    Set-CardLook $b
     $sp = New-Object System.Windows.Controls.StackPanel
     [void]$sp.Children.Add((New-Text $Title 11.5 'SemiBold' '#4B5B5C' '0,0,0,6'))
     # The answer big, and one line under it. A longer line is cut short on the card and shown whole when
     # you point at it, so every card is the same height and can be read at a glance.
-    $value = New-Text 'Checking...' 25 'SemiBold' '#0F1B1C' '0,0,0,4' 'Fraunces, Georgia'
+    $value = New-Text 'Checking...' 25 'SemiBold' '#0F1B1C' '0,0,0,4' 'Segoe UI Variable Display, Segoe UI'
     $value.TextWrapping = 'NoWrap'
     $fitValue = New-Object System.Windows.Controls.Viewbox
     $fitValue.StretchDirection = 'DownOnly'
@@ -1191,7 +1584,7 @@ $script:BackPanel.Background = Get-Brush '#FFF4DC'
 $script:BackPanel.BorderBrush = Get-Brush '#FFB627'
 $script:BackPanel.BorderThickness = Get-Thick '4,0,0,0'
 $backStack = New-Object System.Windows.Controls.StackPanel
-$script:BackTitle = New-Text '' 17 'SemiBold' '#0F1B1C' '0,0,0,4' 'Fraunces, Georgia'
+$script:BackTitle = New-Text '' 17 'SemiBold' '#0F1B1C' '0,0,0,4' 'Segoe UI Variable Display, Segoe UI'
 $script:BackText = New-Text '' 13.5 'Normal' '#0F1B1C' '0,0,0,4'
 $script:BackList = New-Text '' 12.5 'Normal' '#4B5B5C' '0,0,0,10'
 $backButtons = New-Object System.Windows.Controls.WrapPanel
@@ -1248,17 +1641,18 @@ $btnHomeScan = New-Button 'Check for adware'
 $btnHomeScan.FontSize = 15
 $btnHomeScan.Padding = Get-Thick '22,14'
 $btnHomeScan.Margin = Get-Thick '0,0,12,8'
+# Only opens Personalize, so it changes nothing and stays usable while something runs.
+$btnHomeDebloat = New-Button 'Debloat your Windows'
+$btnHomeDebloat.FontSize = 15
+$btnHomeDebloat.Padding = Get-Thick '22,14'
+$btnHomeDebloat.Margin = Get-Thick '0,0,12,8'
 [void]$homeButtons.Children.Add($btnOneClick)
 [void]$homeButtons.Children.Add($btnHomeScan)
+[void]$homeButtons.Children.Add($btnHomeDebloat)
 [void]$homePanel.Children.Add($homeButtons)
-$homeHint = New-Text 'You''ll see every change before it happens.' 12.5 'Normal' '#4B5B5C' '0,6,0,0'
-$howItsSafe = 'Settings can be undone, cleaned-up files go to your Recycle Bin, and removed apps can be reinstalled from the Microsoft Store.'
-Set-MoreInfo $homeHint $howItsSafe
-Set-MoreInfo $btnOneClick $howItsSafe
-[void]$homePanel.Children.Add($homeHint)
-$homeDisclaimer = New-Text 'A good start, not a guarantee. If your PC still feels wrong, also run a full antivirus scan.' 12.5 'Normal' '#9A6700' '0,8,0,0'
-Set-MoreInfo $homeDisclaimer 'Quietpane tidies up the usual troublemakers, but no single tool can promise a PC is clean.'
-[void]$homePanel.Children.Add($homeDisclaimer)
+Set-MoreInfo $btnOneClick 'You''ll see every change before it happens. Settings can be undone, cleaned-up files go to your Recycle Bin, and removed apps can be reinstalled from the Microsoft Store.'
+Set-MoreInfo $btnHomeDebloat 'Opens Personalize: choose how the taskbar, Start, File Explorer and Copilot look and behave. Nothing changes until you press Apply.'
+Set-MoreInfo $btnHomeScan 'A good start, not a guarantee: no single tool can promise a PC is clean. If your PC still feels wrong, also run a full antivirus scan.'
 
 $script:ResultPanel = New-Object System.Windows.Controls.Border
 $script:ResultPanel.Visibility = 'Collapsed'
@@ -1268,7 +1662,7 @@ $script:ResultPanel.Background = Get-Brush '#EAF5F1'
 $script:ResultPanel.BorderBrush = Get-Brush '#117A68'
 $script:ResultPanel.BorderThickness = Get-Thick '4,0,0,0'
 $resultStack = New-Object System.Windows.Controls.StackPanel
-$script:ResultTitle = New-Text '' 22 'SemiBold' '#117A68' '0,0,0,6' 'Fraunces, Georgia'
+$script:ResultTitle = New-Text '' 22 'SemiBold' '#117A68' '0,0,0,6' 'Segoe UI Variable Display, Segoe UI'
 $script:ResultText = New-Text '' 14 'Normal' '#0F1B1C' '0,0,0,12'
 $resultButtons = New-Object System.Windows.Controls.WrapPanel
 $btnRestart = New-Button 'Restart now' -Primary
@@ -1280,15 +1674,13 @@ foreach ($b in $btnRestart, $btnUndoAll, $btnShowDetails) { $b.Margin = Get-Thic
 [void]$resultStack.Children.Add($resultButtons)
 $script:ResultPanel.Child = $resultStack
 [void]$homePanel.Children.Add($script:ResultPanel)
-$homeRather = New-Text 'Prefer to choose each item yourself? Use the tabs above - Preview changes nothing.' 12.5 'Normal' '#4B5B5C' '0,20,0,0'
-[void]$homePanel.Children.Add($homeRather)
 
 # The order people read Home in: how things stand, the one button (and what it just did), then space.
 # The button stays in view without scrolling.
-$homeTop = @($homePanel.Children)[0..1]
+$homeTop = @($homePanel.Children)[0]
 $homePanel.Children.Clear()
 $meters.Margin = Get-Thick '0,20,0,0'
-foreach ($x in @($homeTop) + @($script:UpdatePanel, $cards, $script:BackPanel, $homeButtons, $homeHint, $script:ResultPanel, $meters, $script:TotalsText, $homeDisclaimer, $homeRather)) { [void]$homePanel.Children.Add($x) }
+foreach ($x in @($homeTop) + @($script:UpdatePanel, $cards, $script:BackPanel, $homeButtons, $script:ResultPanel, $meters, $script:TotalsText)) { [void]$homePanel.Children.Add($x) }
 
 # Every tab's header is made now, so the strip is complete the moment the window appears.
 $healthPanel = New-TabPage 'Health' 'health' ''
@@ -1296,6 +1688,7 @@ $scanPanel = New-TabPage 'Safety scan' 'scan' ('Check with Microsoft Defender. N
 $privacyPanel = New-TabPage 'Privacy' 'privacy' ('Review privacy settings and app access.')
 $vendorPanel = New-TabPage 'Telemetry' 'vendors' ('')
 $appsPanel = New-TabPage 'Apps' 'apps' ('Review startup items and installed apps.')
+$customizePanel = New-TabPage 'Personalize' 'customize' ('How Windows looks and behaves. Tick what you want, then Preview or Apply.')
 $cleanupPanel = New-TabPage 'Free up space' 'cleanup' ('Choose what to remove. Protected and recent items stay unticked.')
 $undoPanel = New-TabPage 'Undo' 'undo' ('Restore an earlier change.')
 $aboutPanel = New-TabPage 'Settings' 'about' ''
@@ -1328,7 +1721,7 @@ $script:VerdictDot.VerticalAlignment = 'Center'
 $script:VerdictDot.Margin = Get-Thick '0,2,10,0'
 $script:VerdictDot.Fill = Get-Brush '#8C9694'
 [void]$verdictRow.Children.Add($script:VerdictDot)
-$script:VerdictText = New-Text 'Having a look...' 20 'SemiBold' '#0F1B1C' '0' 'Fraunces, Georgia'
+$script:VerdictText = New-Text 'Having a look...' 20 'SemiBold' '#0F1B1C' '0' 'Segoe UI Variable Display, Segoe UI'
 $script:VerdictText.VerticalAlignment = 'Center'
 [void]$verdictRow.Children.Add($script:VerdictText)
 [void]$healthPanel.Children.Add($verdictRow)
@@ -1357,17 +1750,13 @@ $script:BusyHead = New-Text 'BUSIEST RIGHT NOW' 11.5 'SemiBold' '#4B5B5C' '0,0,0
 [void]$script:BusyStrip.Children.Add($script:BusyHead)
 $script:BusyRows = New-Object System.Windows.Controls.StackPanel
 [void]$script:BusyStrip.Children.Add($script:BusyRows)
-Set-MoreInfo $script:BusyStrip 'The programs working your PC hardest this second, counted the way Task Manager counts them. A program near the top of this list while your PC feels slow is the one to look at first.'
+Set-MoreInfo $script:BusyStrip 'The programs working your PC hardest this second, counted the way Task Manager counts them. A program near the top of this list while your PC feels slow is the one to look at first. Live, every 2 seconds. Nothing is recorded.'
+$script:BusyStrip.Margin = Get-Thick '0,0,0,14'
 [void]$healthLeft.Children.Add($script:BusyStrip)
-$script:LiveNote = New-Text 'Live, every 2 seconds. Nothing is recorded.' 11.5 'Normal' '#66706F' '0,10,0,14'
-[void]$healthLeft.Children.Add($script:LiveNote)
 
 # What a whole session cost, for anyone who wants to know how their PC held up while they worked.
 $script:SessionBox = New-Object System.Windows.Controls.Border
-$script:SessionBox.Background = Get-Brush '#FFFDF8'
-$script:SessionBox.BorderBrush = Get-Brush '#E6DFCC'
-$script:SessionBox.BorderThickness = Get-Thick '1'
-$script:SessionBox.Padding = Get-Thick '14,12'
+Set-CardLook $script:SessionBox '14,12'
 $script:SessionBox.Margin = Get-Thick '0,0,12,12'
 $sessionStack = New-Object System.Windows.Controls.StackPanel
 [void]$sessionStack.Children.Add((New-Text 'THIS SESSION' 11.5 'SemiBold' '#4B5B5C' '0,0,0,6'))
@@ -1391,9 +1780,7 @@ Set-MoreInfo $script:BtnSessionSave 'Writes one page to your Desktop that you ca
 $script:BtnSessionSave.Add_Click({ Save-SessionReport })
 [void]$sessionButtons.Children.Add($script:BtnSessionSave)
 [void]$sessionStack.Children.Add($sessionButtons)
-$sessionNote = New-Text 'It watches only while Quietpane is open, and forgets everything when you close it.' 11.5 'Normal' '#66706F' '0,8,0,0'
-Set-MoreInfo $sessionNote 'Nothing is installed, nothing is scheduled and nothing is written down: the record lives in this window and goes when the window goes. It keeps reading while Quietpane is minimised, which is the whole point, and checks about every 10 seconds while you are not looking at this tab.'
-[void]$sessionStack.Children.Add($sessionNote)
+Set-MoreInfo $script:BtnSession 'It watches only while Quietpane is open, and forgets everything when you close it. Nothing is installed, nothing is scheduled and nothing is written down. It keeps reading while Quietpane is minimised, which is the whole point, and checks about every 10 seconds while you are not looking at this tab.'
 $script:SessionBox.Child = $sessionStack
 $script:SessionBox.Margin = Get-Thick '0,0,0,12'
 [void]$healthLeft.Children.Add($script:SessionBox)
@@ -1432,7 +1819,7 @@ $btnStopScan.Visibility = 'Collapsed'
 $btnStopScan.ToolTip = 'Stop looking. Nothing on your PC is changed either way.'
 foreach ($b in $btnScan, $btnScanDeep, $btnOpenReport, $btnStopScan) { [void]$scanButtons.Children.Add($b) }
 [void]$scanPanel.Children.Add($scanButtons)
-$scanSummary = New-Text 'No check yet.' 15 'SemiBold' '#0F1B1C' '0,6,0,6' 'Fraunces, Georgia'
+$scanSummary = New-Text 'No check yet.' 15 'SemiBold' '#0F1B1C' '0,6,0,6' 'Segoe UI Variable Display, Segoe UI'
 [void]$scanPanel.Children.Add($scanSummary)
 $script:ScanProgress = New-Text '' 12.5 'Normal' '#4B5B5C' '0,0,0,6'
 [void]$scanPanel.Children.Add($script:ScanProgress)
@@ -1459,10 +1846,7 @@ $script:ScanFindings = @()
 
 $script:ChartPanel = New-Object System.Windows.Controls.Border
 $script:ChartPanel.Visibility = 'Collapsed'
-$script:ChartPanel.Background = Get-Brush '#FFFDF8'
-$script:ChartPanel.BorderBrush = Get-Brush '#E6DFCC'
-$script:ChartPanel.BorderThickness = Get-Thick '1'
-$script:ChartPanel.Padding = Get-Thick '16,14'
+Set-CardLook $script:ChartPanel '16,14'
 $script:ChartPanel.Margin = Get-Thick '0,4,0,12'
 $chartRow = New-Object System.Windows.Controls.StackPanel
 $chartRow.Orientation = 'Horizontal'
@@ -1482,7 +1866,7 @@ $script:FindingsPanel = New-Object System.Windows.Controls.StackPanel
 
 # Whatever Quietpane is holding in quarantine, with a way back out.
 $script:QuarantineBox = New-Object System.Windows.Controls.Expander
-$script:QuarantineBox.Header = New-Text 'In quarantine' 14.5 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+$script:QuarantineBox.Header = New-Text 'In quarantine' 14.5 'SemiBold' '#117A68' '0' 'Segoe UI Variable Display, Segoe UI'
 $script:QuarantineBox.Margin = Get-Thick '0,16,0,0'
 $script:QuarantineBox.Visibility = 'Collapsed'
 $script:QuarantinePanel = New-Object System.Windows.Controls.StackPanel
@@ -1494,7 +1878,7 @@ $script:QuarantineBox.Content = $script:QuarantinePanel
 # 2. Privacy & telemetry - one collapsed section per group, so nothing shouts at you
 function New-Section([string]$Header) {
     $ex = New-Object System.Windows.Controls.Expander
-    $ex.Header = New-Text $Header 14.5 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+    $ex.Header = New-Text $Header 14.5 'SemiBold' '#0F1B1C' '0' 'Segoe UI Variable Display, Segoe UI'
     $ex.Margin = Get-Thick '0,8,0,0'
     $ex.IsExpanded = $false
     $sp = New-Object System.Windows.Controls.StackPanel
@@ -1507,16 +1891,14 @@ function New-Section([string]$Header) {
 # Add-ons see more of your browsing than anything else on this PC, so they come first.
 $script:AddonSection = New-Section 'Your browser add-ons'
 $script:AddonSection.Expander.IsExpanded = $true
-$addonIntro = New-Text 'What each one is allowed to read. Tick any you don''t want.' 12.5 'Normal' '#4B5B5C' '0,2,0,2'
-Set-MoreInfo $addonIntro 'Read from the browser''s own files: the add-on''s manifest says what it may do, and the browser''s settings say whether it is on. Switching one off is a policy under your own settings telling the browser not to load it - the browser then says an administrator blocked it, which is you, and Undo takes that away again. The browser picks it up on its own; close it and open it again to see it straight away.'
-[void]$script:AddonSection.Content.Children.Add($addonIntro)
+Set-MoreInfo $script:AddonSection.Expander 'What each one is allowed to read. Tick any you don''t want. Read from the browser''s own files: the add-on''s manifest says what it may do, and the browser''s settings say whether it is on. Switching one off is a policy under your own settings telling the browser not to load it - the browser then says an administrator blocked it, which is you, and Undo takes that away again. Close the browser and open it again to see it straight away.'
 $script:AddonList = New-Object System.Windows.Controls.StackPanel
 [void]$script:AddonList.Children.Add((New-Text 'Looking at your browsers...' 13 'Normal' '#4B5B5C'))
 [void]$script:AddonSection.Content.Children.Add($script:AddonList)
 [void]$privacyPanel.Children.Add($script:AddonSection.Expander)
 
 $script:DeviceSection = New-Section 'Who used your camera, microphone and location'
-[void]$script:DeviceSection.Content.Children.Add((New-Text 'Tick an app to switch it off - the same switch as in Settings.' 12.5 'Normal' '#4B5B5C' '0,2,0,2'))
+Set-MoreInfo $script:DeviceSection.Expander 'Tick an app to switch it off - the same switch as in Settings.'
 $script:DeviceList = New-Object System.Windows.Controls.StackPanel
 [void]$script:DeviceList.Children.Add((New-Text 'Looking at who used them...' 13 'Normal' '#4B5B5C'))
 [void]$script:DeviceSection.Content.Children.Add($script:DeviceList)
@@ -1524,34 +1906,28 @@ $script:DeviceList = New-Object System.Windows.Controls.StackPanel
 
 # Live while it is open, and asleep the rest of the time.
 $script:NetSection = New-Section 'What''s talking to the internet right now'
-$netIntro = New-Text 'Programs connected right now, and where to. Most of it is normal. Nothing is blocked.' 12.5 'Normal' '#4B5B5C' '0,2,0,6'
-Set-MoreInfo $netIntro 'Updates, syncing, your browser and games all connect. This is here so you can spot anything you don''t recognise.'
-[void]$script:NetSection.Content.Children.Add($netIntro)
+Set-MoreInfo $script:NetSection.Expander 'Programs connected right now, and where to. Most of it is normal - updates, syncing, your browser and games all connect - and nothing is blocked. Quietpane makes no connections of its own. This is Windows'' own list, named from the addresses Windows has already looked up; programs that use QUIC (some browsers and games) may not appear, because Windows doesn''t record where those go.'
 $script:NetList = New-Object System.Windows.Controls.StackPanel
 [void]$script:NetList.Children.Add((New-Text 'Having a look...' 13 'Normal' '#4B5B5C'))
 [void]$script:NetSection.Content.Children.Add($script:NetList)
-$netNote = New-Text 'Quietpane makes no connections of its own.' 11.5 'Normal' '#66706F' '0,10,0,0'
-Set-MoreInfo $netNote 'This is Windows'' own list, named from the addresses Windows has already looked up. Programs that use QUIC (some browsers and games) may not appear, because Windows doesn''t record where those go.'
-[void]$script:NetSection.Content.Children.Add($netNote)
 [void]$privacyPanel.Children.Add($script:NetSection.Expander)
 
 # The tab reads in two parts: what is happening on this PC, then the settings you can change.
-[void]$privacyPanel.Children.Add((New-Text 'Settings you can switch off' 15 'SemiBold' '#0F1B1C' '0,22,0,2' 'Fraunces, Georgia'))
-[void]$privacyPanel.Children.Add((New-Text 'Tick what you want, then Preview or Apply. Point at one to learn more.' 12.5 'Normal' '#4B5B5C' '0,0,0,2'))
+$privacySettingsHead = New-Text 'Settings you can switch off' 15 'SemiBold' '#0F1B1C' '0,22,0,2' 'Segoe UI Variable Display, Segoe UI'
+Set-MoreInfo $privacySettingsHead 'Tick what you want, then Preview or Apply. Point at one to learn more.'
+[void]$privacyPanel.Children.Add($privacySettingsHead)
 
 foreach ($g in @((Get-QpCatalog privacy).Items | ForEach-Object { $_.Group } | Select-Object -Unique)) {
     $items = @((Get-QpCatalog privacy).Items | Where-Object { $_.Group -eq $g })
     $sec = New-Section ('{0}   ({1} settings)' -f $g, $items.Count)
     foreach ($item in $items) {
-        Add-Option -Panel $sec.Content -Key 'privacy' -Id $item.Id -Title $item.Title -Description $item.Description -Recommended ([bool]$item.Recommended) -Short ([string]$item.Short)
+        Add-Option -Panel $sec.Content -Key 'privacy' -Id $item.Id -Title $item.Title -Description $item.Description -Recommended ([bool]$item.Recommended) -Short ([string]$item.Short) -Compact
     }
     [void]$privacyPanel.Children.Add($sec.Expander)
 }
 
 # 3. Telemetry - the brand and hardware software that came with this PC
-$vendorIntroText = New-Text 'Optional background tools from hardware and PC makers.' 13.5 'Normal' '#4B5B5C' '0,0,0,12'
-Set-MoreInfo $vendorIntroText 'The laptop maker, the graphics chip, the processor: most PCs arrive with helpers from each, and many quietly report home. Only what is actually on this PC is listed.'
-[void]$vendorPanel.Children.Add($vendorIntroText)
+Set-MoreInfo $vendorPanel.Children[0] 'Optional background tools from hardware and PC makers. The laptop maker, the graphics chip, the processor: most PCs arrive with helpers from each, and many quietly report home. Only what is actually on this PC is listed.'
 [void]$vendorPanel.Children.Add((New-GlanceBox 'vendors'))
 $script:VendorIntro = New-Text 'Having a look at what came with this PC...' 13 'SemiBold' '#0F1B1C' '0,0,0,6'
 [void]$vendorPanel.Children.Add($script:VendorIntro)
@@ -1563,7 +1939,7 @@ $script:VendorList = New-Object System.Windows.Controls.StackPanel
 
 $script:StartupSection = New-Section 'Starts when you sign in'
 $script:StartupSection.Expander.IsExpanded = $true
-[void]$script:StartupSection.Content.Children.Add((New-Text 'Switched off the way Task Manager does it - the program still opens when you start it.' 12.5 'Normal' '#4B5B5C' '0,2,0,2'))
+Set-MoreInfo $script:StartupSection.Expander 'Switched off the way Task Manager does it - the program still opens when you start it.'
 $script:StartupList = New-Object System.Windows.Controls.StackPanel
 [void]$script:StartupList.Children.Add((New-Text 'Looking at what starts when you sign in...' 13 'Normal' '#4B5B5C'))
 [void]$script:StartupSection.Content.Children.Add($script:StartupList)
@@ -1571,9 +1947,7 @@ $script:StartupList = New-Object System.Windows.Controls.StackPanel
 
 $script:RemoveSection = New-Section 'Installed apps'
 $script:RemoveSection.Expander.IsExpanded = $true
-$appsNote = New-Text 'Apps reported by Windows. Nothing is preselected.' 12.5 'Normal' '#4B5B5C' '0,2,0,6'
-Set-MoreInfo $appsNote 'Quietpane runs only the registered uninstaller. It never deletes an application folder as a substitute for uninstalling it.'
-[void]$script:RemoveSection.Content.Children.Add($appsNote)
+Set-MoreInfo $script:RemoveSection.Expander 'Apps reported by Windows. Nothing is preselected. Quietpane runs only the registered uninstaller. It never deletes an application folder as a substitute for uninstalling it.'
 $script:DeprovisionCb = New-Object System.Windows.Controls.CheckBox
 $script:DeprovisionCb.Content = New-Text 'Also keep them off new user accounts' 12.5 'Normal' '#0F1B1C' '2,0,0,0'
 Set-MoreInfo $script:DeprovisionCb 'Stops removed apps being installed again for anyone who gets a new account on this PC.'
@@ -1585,6 +1959,29 @@ $script:AppsList = New-Object System.Windows.Controls.StackPanel
 [void]$script:AppsList.Children.Add((New-Text 'Looking for installed apps...' 13 'Normal' '#4B5B5C'))
 [void]$script:RemoveSection.Content.Children.Add($script:AppsList)
 [void]$appsPanel.Children.Add($script:RemoveSection.Expander)
+
+# 4b. Personalize - the taskbar, Start, File Explorer and the rest, one section per part of Windows.
+# Like Privacy, these go through Preview and Apply and into a restore point, so they are tick boxes.
+[void]$customizePanel.Children.Add((New-GlanceBox 'customize'))
+$script:CustomizeChoice = @{}
+foreach ($g in @((Get-QpCatalog customize).Items | ForEach-Object { $_.Group } | Select-Object -Unique)) {
+    $items = @((Get-QpCatalog customize).Items | Where-Object { $_.Group -eq $g })
+    $sec = New-Section ('{0}   ({1})' -f $g, $items.Count)
+    foreach ($item in $items) {
+        Add-Option -Panel $sec.Content -Key 'customize' -Id $item.Id -Title $item.Title -Description $item.Description -Recommended ([bool]$item.Recommended) -Short ([string]$item.Short) -Compact
+        if ($item.Choice) {
+            # One answer to an either/or question: ticking it unticks the other answers.
+            $script:CustomizeChoice[[string]$item.Id] = [string]$item.Choice
+            $script:Options['customize'][$script:Options['customize'].Count - 1].CheckBox.Add_Checked({
+                $mine = $script:CustomizeChoice[[string]$this.Tag]
+                foreach ($o in @($script:Options['customize'])) {
+                    if (-not [object]::ReferenceEquals($o.CheckBox, $this) -and $script:CustomizeChoice[[string]$o.Id] -eq $mine) { $o.CheckBox.IsChecked = $false }
+                }
+            })
+        }
+    }
+    [void]$customizePanel.Children.Add($sec.Expander)
+}
 
 # 5. Clean-up
 [void]$cleanupPanel.Children.Add((New-GlanceBox 'cleanup'))
@@ -1611,7 +2008,8 @@ $script:StorageFindingsById = @{}
 $script:SpaceSection = New-Section 'Where your space went'
 $script:SpaceSection.Expander.IsExpanded = $true
 $script:SpaceSection.Expander.Margin = Get-Thick '0,22,0,0'
-[void]$script:SpaceSection.Content.Children.Add((New-Text 'Your biggest folders and files. Click a folder to look inside.' 12.5 'Normal' '#4B5B5C' '0,2,0,8'))
+Set-MoreInfo $script:SpaceSection.Expander 'Your biggest folders and files. Click a folder to look inside.'
+$script:SpaceSection.Content.Margin = Get-Thick '8,8,0,10'
 $spaceButtons = New-Object System.Windows.Controls.StackPanel
 $spaceButtons.Orientation = 'Horizontal'
 $script:SpaceDrive = New-Object System.Windows.Controls.ComboBox
@@ -1635,12 +2033,12 @@ $script:SpaceBanner = New-Text '' 12.5 'Normal' '#117A68' '0,0,0,4'
 $script:SpaceRows = New-Object System.Windows.Controls.StackPanel
 $script:SpaceFilesHead = New-Text 'Your biggest files' 14 'SemiBold' '#0F1B1C' '0,18,0,0'
 $script:SpaceFilesNote = New-Text 'Only files that are yours to move.' 12.5 'Normal' '#4B5B5C' '0,0,0,4'
-Set-MoreInfo $script:SpaceFilesNote 'Big game and program files are in the folders above, each with where to remove it properly.'
+Set-MoreInfo $script:SpaceFilesHead 'Only files that are yours to move. Big game and program files are in the folders above, each with where to remove it properly.'
 $script:SpaceFiles = New-Object System.Windows.Controls.StackPanel
 # The easy wins, above the folder list: the room most people can clear without thinking about it.
 $script:SpaceWinsHead = New-Text 'Worth clearing first' 14 'SemiBold' '#0F1B1C' '0,16,0,0'
 $script:SpaceWinsNote = New-Text 'Go by the date on the file, not by when it was last opened.' 12.5 'Normal' '#4B5B5C' '0,0,0,2'
-Set-MoreInfo $script:SpaceWinsNote 'Windows does note when a file was last opened, but anything that reads it updates that too - your antivirus, Windows Search, a backup - so on most PCs every file looks as though it was opened this morning. Quietpane goes by the date written on the file instead.'
+Set-MoreInfo $script:SpaceWinsHead 'Go by the date on the file, not by when it was last opened. Windows does note when a file was last opened, but anything that reads it updates that too - your antivirus, Windows Search, a backup - so on most PCs every file looks as though it was opened this morning. Quietpane goes by the date written on the file instead.'
 $script:SpaceWins = New-Object System.Windows.Controls.StackPanel
 foreach ($e in $script:SpaceStatus, $script:SpaceWinsHead, $script:SpaceWinsNote, $script:SpaceWins, $script:SpaceCrumb, $script:SpaceBanner, $script:SpaceRows, $script:SpaceFilesHead, $script:SpaceFilesNote, $script:SpaceFiles) { [void]$script:SpaceSection.Content.Children.Add($e) }
 foreach ($e in $script:SpaceWinsHead, $script:SpaceWinsNote, $script:SpaceCrumb, $script:SpaceBanner, $script:SpaceFilesHead, $script:SpaceFilesNote) { $e.Visibility = 'Collapsed' }
@@ -1673,7 +2071,6 @@ $script:BtnMachineUndo.Add_Click({ [void](Request-Elevation 'undo' 'undo') })
 # settings page: what each setting is on the left, its switch or choice on the right, a hairline between.
 # A switch is used only where flipping it changes things there and then; it shows "on" only once that
 # has worked. The version and the small print sit at the bottom.
-[void]$aboutPanel.Children.Add((New-Text 'Settings' 24 'SemiBold' '#0F1B1C' '0,0,0,6' 'Fraunces, Georgia'))
 
 function New-ChoiceRow([string]$Group, [string]$Label, [object[]]$Choices, [string]$Current, [scriptblock]$OnPick) {
     <# A row of round buttons for one choice. Applies the moment one is picked. Returns the buttons by value. #>
@@ -1701,7 +2098,7 @@ function New-ChoiceRow([string]$Group, [string]$Label, [object[]]$Choices, [stri
 $appear = New-ChoiceRow 'Appearance' 'Appearance' @(@('System', 'Match Windows'), @('Light', 'Light'), @('Dark', 'Dark')) $script:AppearanceChoice {
     param($s) if ($s.Tag -ne $script:AppearanceChoice) { Set-AppearanceChoice $s.Tag } }
 $script:AppearButtons = $appear.Buttons
-$appearRow = New-SettingRow 'Appearance' '' $appear.Panel
+$appearRow = New-SettingRow 'Appearance' '' $appear.Panel 0xE790
 Set-MoreInfo $appearRow.Label 'Match Windows follows Settings > Personalisation > Colours, and changes with it while Quietpane is open. Light or Dark stays put whatever Windows does.'
 [void]$aboutPanel.Children.Add($appearRow.Border)
 
@@ -1709,7 +2106,7 @@ Set-MoreInfo $appearRow.Label 'Match Windows follows Settings > Personalisation 
 $deg = [char]0x00B0
 $temp = New-ChoiceRow 'Temperature' 'Temperatures' @(@('C', "${deg}C"), @('F', "${deg}F")) (Get-QpTempUnit) { param($s) Set-TemperatureChoice $s.Tag }
 $script:TempButtons = $temp.Buttons
-$tempRow = New-SettingRow 'Temperatures' '' $temp.Panel
+$tempRow = New-SettingRow 'Temperatures' '' $temp.Panel 0xE9CA
 [void]$aboutPanel.Children.Add($tempRow.Border)
 
 # Folders a person never wants a storage action to touch. Keep the saved paths visible rather than
@@ -1782,7 +2179,8 @@ $btnProtectRemove.Add_Click({
 [void]$protectedPanel.Children.Add($script:ProtectedFolderList)
 [void]$protectedPanel.Children.Add($protectedButtons)
 Update-ProtectedFolderList
-$protectedRow = New-SettingRow 'Protected files and folders' 'Excluded from cleanup. Projects are protected automatically.' $protectedPanel
+$protectedRow = New-SettingRow 'Protected files and folders' '' $protectedPanel 0xE72E
+Set-MoreInfo $protectedRow.Label 'Excluded from cleanup. Projects are protected automatically.'
 [void]$aboutPanel.Children.Add($protectedRow.Border)
 
 # Starting when you sign in, and checking once as it does. Both take effect the moment they are flipped.
@@ -1807,21 +2205,21 @@ function New-ShieldedControl($Control) {
     [void]$sp.Children.Add($Control)
     return $sp
 }
-$signInRow = New-SettingRow 'Start at sign-in' '' (New-ShieldedControl $script:SignInBox)
+$signInRow = New-SettingRow 'Start at sign-in' '' (New-ShieldedControl $script:SignInBox) 0xE7E8
 [void]$aboutPanel.Children.Add($signInRow.Border)
 # Only makes sense with the one above, so it sits under it, indented, and waits until that is on.
 $script:WatchBox = New-Switch 'Also tell me if Windows switches things back on'
 $script:WatchBox.IsEnabled = $false
 $script:WatchBox.ToolTip = 'Switch on "Start Quietpane when I sign in" first.'
 [System.Windows.Controls.ToolTipService]::SetShowOnDisabled($script:WatchBox, $true)
-$watchRow = New-SettingRow 'Tell me if settings come back' '' (New-ShieldedControl $script:WatchBox)
+$watchRow = New-SettingRow 'Tell me if settings come back' '' (New-ShieldedControl $script:WatchBox) 0xEA8F
 $watchRow.Border.Margin = Get-Thick '24,0,0,0'
 Set-MoreInfo $watchRow.Note 'About a second of work, just after you sign in. If nothing came back, you won''t notice it at all.'
 [void]$aboutPanel.Children.Add($watchRow.Border)
 
 # The way to reach Quietpane without hunting for the folder again.
 $btnShortcut = New-Button 'Add to Start menu and desktop' '0'
-$shortcutRow = New-SettingRow 'Start menu and desktop' '' $btnShortcut
+$shortcutRow = New-SettingRow 'Start menu and desktop' '' $btnShortcut 0xE71B
 Set-MoreInfo $shortcutRow.Note 'The copy lives in Program Files. To keep Quietpane on the taskbar, right-click it in the Start menu and choose "Pin to taskbar".'
 Set-MoreInfo $btnShortcut 'To keep Quietpane on the taskbar afterwards, right-click it in the Start menu and choose "Pin to taskbar".'
 [void]$aboutPanel.Children.Add($shortcutRow.Border)
@@ -1831,7 +2229,7 @@ $updateButtons = New-Object System.Windows.Controls.StackPanel
 $btnLookForUpdate = New-Button 'Look for a newer version' '0,0,0,6'
 $btnUpdateFromFile = New-Button 'Install an update from a file...' '0'
 foreach ($b in $btnLookForUpdate, $btnUpdateFromFile) { [void]$updateButtons.Children.Add($b) }
-$updateRow = New-SettingRow 'Updates' ' ' $updateButtons
+$updateRow = New-SettingRow 'Updates' ' ' $updateButtons 0xE895
 $script:VersionLine = $updateRow.Note
 Set-MoreInfo $btnLookForUpdate 'Opens the Quietpane page on GitHub in your web browser. Quietpane itself never connects to anything.'
 Set-MoreInfo $btnUpdateFromFile 'Already downloaded a newer Quietpane.zip? Pick it here and Quietpane installs it for you.'
@@ -1850,6 +2248,66 @@ $btnUpdateLater.Add_Click({
     [void](Write-QpTextFile -Path $script:UpdateDismissedFile -Text ([string]$script:OfferedUpdate.Version))
     $script:UpdatePanel.Visibility = 'Collapsed'
 })
+
+# Your choices in a file of your own: to tick the same boxes after a reinstall, or on another PC.
+# Loading one only ticks boxes - Preview and Apply are still yours to press.
+function Get-TickedChoices {
+    <# What is ticked now, by list: the ids a choices file keeps. #>
+    $c = [ordered]@{}
+    foreach ($k in 'privacy', 'customize', 'vendors') { $c[$k] = @($script:Options[$k] | Where-Object { $_.CheckBox.IsChecked } | ForEach-Object { [string]$_.Id }) }
+    return $c
+}
+function Set-TicksFromChoices($Read) {
+    <#
+        Ticks what a choices file names - only boxes really on screen - and unticks the rest of each list
+        the file has. Anything else in it is left out and counted. Changes nothing on the PC.
+    #>
+    if (-not $Read.Ok) { $ui.Status.Text = "That file can't be used: $($Read.Reason). Nothing was ticked."; return }
+    $ticked = 0
+    $missing = @($Read.Unknown).Count
+    foreach ($k in 'privacy', 'customize', 'vendors') {
+        if (-not $Read.Choices.Contains($k)) { continue }
+        $want = @($Read.Choices[$k])
+        $here = @($script:Options[$k] | ForEach-Object { [string]$_.Id })
+        foreach ($o in @($script:Options[$k])) {
+            $on = $want -ccontains [string]$o.Id
+            $o.CheckBox.IsChecked = $on
+            if ($on) { $ticked++ }
+        }
+        $missing += @($want | Where-Object { $here -cnotcontains $_ }).Count
+    }
+    $note = "Ticked $ticked choice(s) from the file. Press Preview to see what they would change."
+    if ($missing) { $note += " $missing in the file aren't on this PC's tabs, so they were left out." }
+    $ui.Status.Text = $note
+}
+function Save-Choices {
+    $dlg = New-Object Microsoft.Win32.SaveFileDialog
+    $dlg.Title = 'Save what is ticked'
+    $dlg.Filter = 'Quietpane choices (*.json)|*.json'
+    $dlg.FileName = 'Quietpane choices.json'
+    if (-not $dlg.ShowDialog($window)) { return }
+    $c = Get-TickedChoices
+    $n = @($c.Values | ForEach-Object { $_ }).Count
+    if (Save-QpChoices -Path $dlg.FileName -Choices $c) { $ui.Status.Text = "Saved $n ticked choice(s) to $($dlg.FileName)." }
+    else { $ui.Status.Text = "Quietpane couldn't save that file." }
+}
+function Open-Choices {
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Title = 'Tick choices from a file'
+    $dlg.Filter = 'Quietpane choices (*.json)|*.json'
+    if (-not $dlg.ShowDialog($window)) { return }
+    Set-TicksFromChoices (Read-QpChoices -Path $dlg.FileName)
+}
+$choiceButtons = New-Object System.Windows.Controls.StackPanel
+$btnSaveChoices = New-Button 'Save my ticks to a file...' '0,0,0,6'
+$btnLoadChoices = New-Button 'Tick from a file...' '0'
+foreach ($b in $btnSaveChoices, $btnLoadChoices) { [void]$choiceButtons.Children.Add($b) }
+$choicesRow = New-SettingRow 'Your choices' ' ' $choiceButtons 0xE74E
+Set-MoreInfo $btnSaveChoices 'Keeps which Privacy, Personalize and Telemetry boxes are ticked, to tick the same ones later or on another PC. Nothing else goes in the file.'
+Set-MoreInfo $btnLoadChoices 'Ticks the boxes a saved file names. Nothing changes until you press Preview or Apply.'
+[void]$aboutPanel.Children.Add($choicesRow.Border)
+$btnSaveChoices.Add_Click({ Save-Choices })
+$btnLoadChoices.Add_Click({ Open-Choices })
 
 # Keep the longer safety explanation available without making it compete with the settings.
 $promiseSection = New-Section 'Privacy and safety'
@@ -1880,19 +2338,32 @@ function Get-DocText([string]$File) {
     $p = Join-Path $PSScriptRoot $File
     if (-not (Test-Path $p)) { return "$File was not found next to the app. It is available in the GitHub repository." }
     $t = Get-Content -LiteralPath $p -Raw
-    $t = $t -replace '\*\*', '' -replace '(?m)^#{1,6}\s*', '' -replace '\[([^\]]+)\]\(([^)]+)\)', '$1 ($2)'
-    return $t.Trim()
+    $t = $t -replace '\*\*', '' -replace '(?m)^#{1,6}\s*', '' -replace '\[([^\]]+)\]\(([^)]+)\)', '$1 ($2)' -replace '`', ''
+    # A table reads as rows of pipes in plain text, so each row becomes its first cell, then the others
+    # one to a line under their column names.
+    $out = New-Object System.Collections.Generic.List[string]
+    $head = $null
+    foreach ($line in ($t -split "`r?`n")) {
+        if ($line -notmatch '^\s*\|') { $head = $null; $out.Add($line); continue }
+        if ($line -match '^\s*\|[\s:|-]+\|?\s*$') { continue }
+        $cells = @($line.Trim().Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+        if (-not $head) { $head = $cells; continue }
+        $out.Add($cells[0])
+        for ($i = 1; $i -lt $cells.Count; $i++) { $out.Add(('    {0}: {1}' -f $(if ($i -lt $head.Count) { $head[$i] } else { '' }), $cells[$i])) }
+        $out.Add('')
+    }
+    return ($out -join "`r`n").Trim()
 }
 function New-DocExpander([string]$Header, [string]$File) {
     $ex = New-Object System.Windows.Controls.Expander
-    $ex.Header = New-Text $Header 15 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+    $ex.Header = New-Text $Header 15 'SemiBold' '#117A68' '0' 'Segoe UI Variable Display, Segoe UI'
     $ex.Margin = Get-Thick '0,10,0,0'
     $tb = New-Object System.Windows.Controls.TextBox
     $tb.Text = Get-DocText $File
     $tb.IsReadOnly = $true
     $tb.TextWrapping = 'Wrap'
     $tb.BorderThickness = Get-Thick '0'
-    $tb.Background = Get-Brush '#FAF6EC'
+    $tb.Background = Get-Brush '#FFFDF8'
     $tb.Padding = Get-Thick '12,10'
     $tb.FontSize = 12.5
     $tb.Margin = Get-Thick '0,6,0,0'
@@ -1918,9 +2389,10 @@ if ($logo) {
 }
 $footWords = New-Object System.Windows.Controls.StackPanel
 $footWords.VerticalAlignment = 'Center'
-$script:VersionTitle = New-Text "Version $($info.Version)" 16 'SemiBold' '#9A6700' '0,0,0,2' 'Fraunces, Georgia'
+$script:VersionTitle = New-Text "Version $($info.Version)" 16 'SemiBold' '#9A6700' '0,0,0,2' 'Segoe UI Variable Display, Segoe UI'
 [void]$footWords.Children.Add($script:VersionTitle)
 [void]$footWords.Children.Add((New-Text 'Developed by KomodoWorks - an independent technology studio in Dublin, Ireland.' 12.5 'Normal' '#4B5B5C' '0'))
+[void]$footWords.Children.Add((New-Text 'Free and open source. Nothing is collected, and nothing leaves this PC.' 12.5 'Normal' '#4B5B5C' '0,2,0,0'))
 [void]$footHead.Children.Add($footWords)
 [void]$aboutFoot.Children.Add($footHead)
 $footLinks = New-Object System.Windows.Controls.TextBlock
@@ -1940,6 +2412,8 @@ Add-FootLink 'Privacy' { Show-Doc $script:PrivacyExpander }
 Add-FootLink 'Terms' { Show-Doc $script:TermsExpander }
 Add-FootLink 'Source' { Open-AsUser $info.RepoUrl }
 Add-FootLink 'Licence' { Show-Doc $script:LicenseExpander }
+Add-FootLink 'KomodoWorks.com' { Open-AsUser $info.BrandUrl }
+Add-FootLink 'Contact' { Open-AsUser "mailto:$($info.BrandEmail)?subject=Quietpane" }
 [void]$aboutFoot.Children.Add($footLinks)
 [void]$aboutPanel.Children.Add($aboutFoot)
 
@@ -1951,11 +2425,6 @@ function Show-Doc($expander) {
     $expander.IsExpanded = $true
     $expander.BringIntoView()
 }
-$ui.LinkHeader.Add_Click({ Open-AsUser $info.BrandUrl })
-$ui.LinkFooter.Add_Click({ Open-AsUser $info.BrandUrl })
-$ui.LinkContact.Add_Click({ Open-AsUser "mailto:$($info.BrandEmail)?subject=Quietpane" })
-$ui.LinkPrivacy.Add_Click({ Show-Doc $script:PrivacyExpander })
-$ui.LinkTerms.Add_Click({ Show-Doc $script:TermsExpander })
 function Show-Message([string]$Text) {
     <# A message you have to click away. The self-test keeps it instead of showing it, so it can read it and never waits. #>
     if ($SelfTest) { $script:LastMessage = $Text; return }
@@ -2168,10 +2637,13 @@ function Get-TickedPairs([string[]]$Lists) {
     return ,$pairs
 }
 
+# Apply selected covers every page: these are the lists it reads, wherever you are.
+$script:ApplyLists = @('privacy', 'devices', 'extensions', 'customize', 'vendors', 'startup', 'apps', 'cleanup')
+
 function Get-ApplyNeedsAdmin {
-    <# Whether pressing Apply on this tab, with these ticks, needs administrator rights. #>
-    foreach ($k in @(Get-TabOptionKeys)) { foreach ($o in @($script:Options[$k])) { if ($o.CheckBox.IsChecked -and $o.NeedsAdmin) { return $true } } }
-    if ([string]$ui.Tabs.SelectedItem.Tag -eq 'apps' -and $script:DeprovisionCb.IsChecked -and @($script:Options['apps'] | Where-Object { $_.CheckBox.IsChecked }).Count) {
+    <# Whether pressing Apply, with what is ticked on every page, needs administrator rights. #>
+    foreach ($k in $script:ApplyLists) { foreach ($o in @($script:Options[$k])) { if ($o.CheckBox.IsChecked -and $o.NeedsAdmin) { return $true } } }
+    if ($script:DeprovisionCb.IsChecked -and @($script:Options['apps'] | Where-Object { $_.CheckBox.IsChecked }).Count) {
         $p = $script:Policy['deprovision']
         if (-not $p -or $p.NeedsAdmin) { return $true }
     }
@@ -2364,7 +2836,7 @@ function Set-PendingTicks {
     # with its selection silently dropped. Self-tests use their complete made-up state synchronously.
     if ($script:Asked.Tab -eq 'cleanup' -and -not $script:DockerStorageLoaded -and -not $SelfTest) { return }
     $script:PendingTicks = $null
-    $lists = @(switch ($script:Asked.Tab) { 'privacy' { 'privacy', 'devices', 'extensions' } 'vendors' { 'vendors', 'junk' } 'apps' { 'startup', 'apps', 'deprovision' } 'cleanup' { 'cleanup' } })
+    $lists = if ($script:Asked.Pending -eq 'apply') { @($script:ApplyLists) + 'deprovision' } else { @(switch ($script:Asked.Tab) { 'privacy' { 'privacy', 'devices', 'extensions' } 'vendors' { 'vendors', 'junk' } 'apps' { 'startup', 'apps', 'deprovision' } 'customize' { 'customize' } 'cleanup' { 'cleanup' } }) }
     foreach ($k in $lists) {
         if ($k -eq 'junk') { foreach ($j in @($script:JunkBoxes)) { $j.CheckBox.IsChecked = $false } }
         elseif ($k -ne 'deprovision') { foreach ($o in @($script:Options[$k])) { $o.CheckBox.IsChecked = $false } }
@@ -2377,7 +2849,7 @@ function Set-PendingTicks {
         elseif ($lists -contains $pair.List) { $hit = @($script:Options[$pair.List] | Where-Object { [string]$_.Id -ceq $pair.Id })[0] }
         if ($hit) { $hit.CheckBox.IsChecked = $true } else { $dropped++ }
     }
-    if ($dropped) { $ui.LogBox.AppendText(("{0} choice(s) from the other window aren't on this tab now, so they were left unticked." -f $dropped) + [Environment]::NewLine) }
+    if ($dropped) { $ui.LogBox.AppendText(("{0} choice(s) from the other window aren't on screen now, so they were left unticked." -f $dropped) + [Environment]::NewLine) }
     Update-TickCount
 }
 
@@ -2386,6 +2858,8 @@ function Show-BatchSummary($Result) {
     $s = @($Result | Where-Object { $_ -and $_.PSObject.Properties['QpSummary'] })[-1]
     if (-not $s) { return }
     $script:PendingStatus = $s.Text
+    # The taskbar and File Explorer read some of their settings only when they start.
+    if ($s.PSObject.Properties['ExplorerRestart'] -and $s.ExplorerRestart) { $script:PendingStatus += ' Some of it shows after you sign out and back in.' }
     if ($s.Refused -gt 0) {
         $why = @($s.Problems | Select-Object -First 5) -join "`n"
         $msg = "Some of that wasn't done:`n`n$why"
@@ -2415,10 +2889,10 @@ function Select-Tab([string]$Tag) {
 }
 
 function Update-TickCount {
-    <# The Apply button says how much it is about to do, so nothing is a surprise. #>
+    <# The Apply button says how much it is about to do, on every page, so nothing is a surprise. #>
     try {
         $n = 0
-        foreach ($k in (Get-TabOptionKeys)) { $n += @($script:Options[$k] | Where-Object { $_.CheckBox.IsChecked }).Count }
+        foreach ($k in $script:ApplyLists) { $n += @($script:Options[$k] | Where-Object { $_.CheckBox.IsChecked }).Count }
         Set-ButtonLabel $ui.BtnApply $(if ($n -gt 0) { "Apply $n selected" } else { 'Apply selected' })
     } catch { }
     Update-Shields
@@ -2426,7 +2900,7 @@ function Update-TickCount {
 
 function Update-Buttons {
     $key = [string]$ui.Tabs.SelectedItem.Tag
-    $optionTab = $key -in 'privacy', 'vendors', 'apps', 'cleanup'
+    $optionTab = $key -in 'privacy', 'vendors', 'apps', 'customize', 'cleanup'
     $idle = -not $script:Job
     # The pick-and-choose buttons only appear on the tabs where they do something.
     $ui.AdvancedButtons.Visibility = if ($optionTab) { 'Visible' } else { 'Collapsed' }
@@ -2681,6 +3155,11 @@ function Update-FromState($state) {
     $privAll = @($script:Options['privacy'] | Where-Object { $_.Status -ne 'NotApplicable' })
     $privOff = @($privAll | Where-Object { $_.Status -eq 'Applied' })
     if ($privAll.Count) { Set-Glance 'privacy' 'settings' 'Settings already switched off' ('{0} of {1}' -f $privOff.Count, $privAll.Count) -Ratio ($privOff.Count / $privAll.Count) -Tip 'The tracking, ads and suggestions below that are already off on this PC. The bar is how many.' }
+    $custStatus = if ($state.Customize) { $state.Customize } else { @{} }
+    foreach ($o in $script:Options['customize']) { Set-OptionStatus $o ([string]$custStatus[$o.Id]) }
+    $custAll = @($script:Options['customize'] | Where-Object { $_.Status -ne 'NotApplicable' })
+    $custSet = @($custAll | Where-Object { $_.Status -eq 'Applied' })
+    if ($custAll.Count) { Set-Glance 'customize' 'set' 'Already set this way' ('{0} of {1}' -f $custSet.Count, $custAll.Count) -Tip 'The choices below that this PC already has.' }
     Show-Part 'the brand extras' { Update-VendorTab @($state.Vendors) }
     Show-Part 'what starts at sign-in' { Update-StartupList @($state.Startup | Where-Object { $_ }) $state.SignIn }
     Show-Part 'camera, microphone and location use' { Update-DeviceList @($state.Devices | Where-Object { $_ }) }
@@ -2694,7 +3173,7 @@ function Update-FromState($state) {
     $script:AppsList.Children.Clear()
     $script:Options['apps'].Clear()
     $apps = @($state.InstalledApps | Where-Object { $_ })
-    $script:RemoveSection.Expander.Header = New-Text ('Installed apps   ({0} found)' -f $apps.Count) 14.5 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+    $script:RemoveSection.Expander.Header = New-Text ('Installed apps   ({0} found)' -f $apps.Count) 14.5 'SemiBold' '#117A68' '0' 'Segoe UI Variable Display, Segoe UI'
     Set-Glance 'apps' 'remove' 'Installed apps' $(if ($apps.Count) { '{0} found' -f $apps.Count } else { 'none found' })
     if ($apps.Count -eq 0) { [void]$script:AppsList.Children.Add((New-Text 'Windows did not return an installed-app inventory.' 13 'SemiBold' '#9A6700')) }
     foreach ($a in $apps) {
@@ -2709,7 +3188,7 @@ function Update-FromState($state) {
     }
     $protectedPaths = @(Get-QpProtectedPaths)
     $script:ProtectedCleanupList.Children.Clear()
-    $script:ProtectedCleanupSection.Expander.Header = New-Text ('Protected items   ({0})' -f $protectedPaths.Count) 14.5 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+    $script:ProtectedCleanupSection.Expander.Header = New-Text ('Protected items   ({0})' -f $protectedPaths.Count) 14.5 'SemiBold' '#117A68' '0' 'Segoe UI Variable Display, Segoe UI'
     if ($protectedPaths.Count) {
         foreach ($path in $protectedPaths) {
             $line = New-Text ('Protected   ' + $path) 12.5 'SemiBold' '#117A68' '0,5,0,5'
@@ -2756,7 +3235,7 @@ function Update-FromState($state) {
         $shown = @($shown | Sort-Object @{ Expression = { [int64]$_.TotalBytes }; Descending = $true }, Title -Unique)
         $counted = @($all | Where-Object { $_.ActionType -ne 'Advisory' })
         $visibleLabel = if ($category -eq 'Docker storage') { 'logical' } else { 'visible' }
-        $group.Section.Expander.Header = New-Text ('{0}   ({1} {2}, {3} eligible)' -f $category, (Format-QpBytes ([double]($counted | Measure-Object TotalBytes -Sum).Sum)), $visibleLabel, (Format-QpBytes ([double]($counted | Measure-Object EligibleBytes -Sum).Sum))) 14.5 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+        $group.Section.Expander.Header = New-Text ('{0}   ({1} {2}, {3} eligible)' -f $category, (Format-QpBytes ([double]($counted | Measure-Object TotalBytes -Sum).Sum)), $visibleLabel, (Format-QpBytes ([double]($counted | Measure-Object EligibleBytes -Sum).Sum))) 14.5 'SemiBold' '#117A68' '0' 'Segoe UI Variable Display, Segoe UI'
         if (-not $shown.Count) { [void]$group.List.Children.Add((New-Text 'Nothing found in this category.' 12.5 'Normal' '#66706F')); continue }
         foreach ($c in $shown) {
             $script:StorageFindingsById[$c.Id] = $c
@@ -2775,7 +3254,7 @@ function Update-FromState($state) {
                 elseif ($c.ActionType -eq 'DockerVolume') { 'Review before removing' }
                 else { '' }
             $displayTitle = if ($c.Protected) { '{0} - Protected' -f $c.Title } else { [string]$c.Title }
-            Add-Option -Panel $group.List -Key 'cleanup' -Id $c.Id -Title ('{0}   ({1})' -f $displayTitle, $sizeText) -Short $short -Description $note -Recommended ([bool]$c.DefaultSelected) -Compact
+            Add-Option -Panel $group.List -Key 'cleanup' -Id $c.Id -Title ('{0}   ({1})' -f $displayTitle, $sizeText) -Short $short -Description $note -Recommended ([bool]$c.DefaultSelected) -Compact -ShortIsStatus
             $last = $script:Options['cleanup'][$script:Options['cleanup'].Count - 1]
             if ($c.Protected -or $c.Availability -notin 'Available', 'NeedsAdmin') {
                 $last.CheckBox.IsEnabled = $false
@@ -2805,6 +3284,8 @@ function Update-FromState($state) {
         foreach ($k in 'devices', 'extensions', 'apps', 'startup', 'cleanup', 'vendors') { Select-Recommended $k }
         foreach ($o in $script:Options['privacy']) { if ($o.Status -in 'Applied', 'NotApplicable') { $o.CheckBox.IsChecked = $false } }
     }
+    # Personalize is a matter of taste: nothing is ticked for you, and what is already so is unticked.
+    foreach ($o in $script:Options['customize']) { if ($o.Status -in 'Applied', 'NotApplicable') { $o.CheckBox.IsChecked = $false } }
     # What needs administrator rights, from the engine's own rules - so the shields match what it allows.
     foreach ($k in @($script:Options.Keys)) {
         foreach ($o in @($script:Options[$k])) { $pol = $script:Policy["$k|$($o.Id)"]; $o.NeedsAdmin = [bool]($pol -and $pol.NeedsAdmin) }
@@ -2924,7 +3405,7 @@ function Update-StartupList($items, $signIn) {
     $locked = @($items | Where-Object { $_.Locked -and $_.On -and -not $_.Keep })
     $startOn = $on.Count + @($kept | Where-Object On).Count + $locked.Count
     $startOff = $off.Count + @($kept | Where-Object { -not $_.On }).Count
-    $script:StartupSection.Expander.Header = New-Text ('Starts when you sign in   ({0} on, {1} off)' -f $startOn, $startOff) 14.5 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+    $script:StartupSection.Expander.Header = New-Text ('Starts when you sign in   ({0} on, {1} off)' -f $startOn, $startOff) 14.5 'SemiBold' '#117A68' '0' 'Segoe UI Variable Display, Segoe UI'
     Set-Glance 'apps' 'startup' 'Start when you sign in' ('{0} on, {1} off' -f $startOn, $startOff) -Ratio $(if ($startOn + $startOff) { $startOn / ($startOn + $startOff) } else { $null }) -Tip 'The bar is how many of them still start when you sign in.'
     if (-not $on.Count) { [void]$script:StartupList.Children.Add((New-Text 'Nothing extra starts when you sign in.' 13 'SemiBold' '#117A68' '0,8,0,0')) }
     else {
@@ -2990,7 +3471,7 @@ function Update-AddonList($addons) {
            elseif ($wide.Count -eq 1) { '{0}, 1 reads every site' -f $yours.Count }
            elseif ($wide.Count) { '{0}, {1} read every site' -f $yours.Count, $wide.Count }
            else { '{0}, none reads every site' -f $yours.Count }
-    $script:AddonSection.Expander.Header = New-Text ("Your browser add-ons   ($sum)") 14.5 'SemiBold' $(if ($wide.Count) { '#9A6700' } else { '#117A68' }) '0' 'Fraunces, Georgia'
+    $script:AddonSection.Expander.Header = New-Text ("Your browser add-ons   ($sum)") 14.5 'SemiBold' $(if ($wide.Count) { '#9A6700' } else { '#117A68' }) '0' 'Segoe UI Variable Display, Segoe UI'
     Set-Glance 'privacy' 'addons' 'Browser add-ons' $sum -Tone $(if ($wide.Count) { 'warn' } else { '' }) -Tip 'An add-on that reads every site you visit sees more of your browsing than anything else on this PC.'
     if (-not $all.Count) {
         [void]$script:AddonList.Children.Add((New-Text 'No browser that Quietpane knows about is installed here.' 13 'Normal' '#4B5B5C' '0,6,0,0'))
@@ -3091,7 +3572,7 @@ function Update-DeviceList($devices) {
         if (-not $apps.Count) { [void]$script:DeviceList.Children.Add((New-Text 'Nothing has used it or asked to.' 12.5 'Normal' '#66706F' '0,4,0,0')) }
     }
     $sum = if ($live.Count) { ($live -join ' and ') + ' in use right now' } elseif ($users.Count -eq 1) { '1 app has used them' } else { "$($users.Count) apps have used them" }
-    $script:DeviceSection.Expander.Header = New-Text ("Who used your camera, microphone and location   ($sum)") 14.5 'SemiBold' $(if ($live.Count) { '#9A6700' } else { '#117A68' }) '0' 'Fraunces, Georgia'
+    $script:DeviceSection.Expander.Header = New-Text ("Who used your camera, microphone and location   ($sum)") 14.5 'SemiBold' $(if ($live.Count) { '#9A6700' } else { '#117A68' }) '0' 'Segoe UI Variable Display, Segoe UI'
     Set-Glance 'privacy' 'devices' 'Camera, microphone and location' $sum -Tone $(if ($live.Count) { 'warn' } else { '' })
 }
 
@@ -3101,7 +3582,7 @@ function Update-NetList($c) {
     if (-not $c) { [void]$script:NetList.Children.Add((New-Text 'Having a look...' 13 'Normal' '#4B5B5C')); return }
     $programs = @($c.Programs | Where-Object { $_ })
     $count = if ($programs.Count -eq 1) { '1 program' } else { "$($programs.Count) programs" }
-    $script:NetSection.Expander.Header = New-Text ("What's talking to the internet right now   ($count)") 14.5 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+    $script:NetSection.Expander.Header = New-Text ("What's talking to the internet right now   ($count)") 14.5 'SemiBold' '#117A68' '0' 'Segoe UI Variable Display, Segoe UI'
     if (-not $programs.Count) {
         [void]$script:NetList.Children.Add((New-Text 'Nothing has a connection open at the moment.' 13 'SemiBold' '#117A68' '0,4,0,0'))
     }
@@ -3289,17 +3770,13 @@ function Show-SpaceWins {
     $script:SpaceWins.Children.Clear()
     $wins = @($script:SpaceResult.Wins | Where-Object { $_ })
     $script:SpaceWinsHead.Visibility = 'Visible'
-    $script:SpaceWinsNote.Visibility = 'Visible'
     if (-not $wins.Count) {
         [void]$script:SpaceWins.Children.Add((New-Text 'Nothing obvious to clear - no old installers, no forgotten downloads.' 12.5 'Normal' '#117A68' '0,6,0,0'))
         return
     }
     foreach ($w in $wins) {
         $card = New-Object System.Windows.Controls.Border
-        $card.Background = Get-Brush '#FAF6EC'
-        $card.BorderBrush = Get-Brush '#E6DFCC'
-        $card.BorderThickness = Get-Thick '1'
-        $card.Padding = Get-Thick '12,10'
+        Set-CardLook $card '12,10'
         $card.Margin = Get-Thick '0,8,0,0'
         $sp = New-Object System.Windows.Controls.StackPanel
 
@@ -3392,7 +3869,6 @@ function Show-SpaceFiles {
     }
     if (-not $shown) { [void]$script:SpaceFiles.Children.Add((New-Text 'None of your own files is bigger than 50 MB. Nice and tidy.' 12.5 'Normal' '#117A68' '0,6,0,0')) }
     $script:SpaceFilesHead.Visibility = 'Visible'
-    $script:SpaceFilesNote.Visibility = 'Visible'
 }
 
 function Set-SpaceStatus {
@@ -3519,11 +3995,11 @@ function Update-VendorTab($vendors) {
         $sec.Expander.IsExpanded = ($v.Open -gt 0)
         if ($v.Note) { [void]$sec.Content.Children.Add((New-Text $v.Note 12.5 'Normal' '#4B5B5C' '0,0,0,6')) }
         foreach ($item in $v.Items) {
-            Add-Option -Panel $sec.Content -Key 'vendors' -Id $item.Id -Title $item.Title -Description $item.Description -Recommended $item.Recommended
+            Add-Option -Panel $sec.Content -Key 'vendors' -Id $item.Id -Title $item.Title -Description $item.Description -Recommended $item.Recommended -Compact
             Set-OptionStatus $script:Options['vendors'][$script:Options['vendors'].Count - 1] $item.Status
         }
         if ($v.Junk.Count) {
-            [void]$sec.Content.Children.Add((New-Text 'Extras you could remove (optional)' 13 'SemiBold' '#0F1B1C' '0,14,0,2' 'Fraunces, Georgia'))
+            [void]$sec.Content.Children.Add((New-Text 'Extras you could remove (optional)' 13 'SemiBold' '#0F1B1C' '0,14,0,2' 'Segoe UI Variable Display, Segoe UI'))
             [void]$sec.Content.Children.Add((New-Text 'Ordinary programs, not drivers. Removing can''t be undone, but the maker''s website has them.' 12.5 'Normal' '#4B5B5C' '0,0,0,4'))
             foreach ($j in $v.Junk) {
                 $cb = New-Object System.Windows.Controls.CheckBox
@@ -4353,6 +4829,7 @@ $script:RestoreLabels = @{
     'one-click' = 'Quiet my PC now'; 'privacy' = 'Privacy settings'; 'brands' = 'Brand extras'
     'apps' = 'Apps removed'; 'startup' = 'Startup items'; 'cleanup' = 'Clean-up'; 'space' = 'Moved to the Recycle Bin'
     'devices' = 'Camera, microphone and location'; 'shortcuts' = 'Shortcuts'; 'came-back' = 'Switched off again'
+    'personalize' = 'Personalize'; 'command-line' = 'From the command line'; 'apply' = 'Apply selected'
 }
 function Format-RestoreName([string]$Name) {
     <# "20260921-180721-one-click" reads as "Today 18:07 - Quiet my PC now". #>
@@ -4414,86 +4891,64 @@ function Get-SelectedIds([string]$Key) {
 function Invoke-Selected([bool]$Preview) {
     if (Test-Busy) { return }
     $key = [string]$ui.Tabs.SelectedItem.Tag
-    $ids = Get-SelectedIds $key
-    # The Apps tab holds two lists: startup items and apps to remove. One Apply does both.
-    $startupIds = if ($key -eq 'apps') { @(Get-SelectedIds 'startup') } else { @() }
-    # Likewise the Privacy tab: the settings, the apps allowed to use the camera, microphone or location,
-    # and the browser add-ons.
-    $deviceIds = if ($key -eq 'privacy') { @(Get-SelectedIds 'devices') } else { @() }
-    $addonIds = if ($key -eq 'privacy') { @(Get-SelectedIds 'extensions') } else { @() }
-    if ($ids.Count -eq 0 -and $startupIds.Count -eq 0 -and $deviceIds.Count -eq 0 -and $addonIds.Count -eq 0) { [void][System.Windows.MessageBox]::Show('Pick at least one thing first.', 'Quietpane'); return }
+    # What is ticked on every page, not only this one - one Apply, one restore point.
+    $sel = @{}
+    foreach ($k in $script:ApplyLists) { $sel[$k] = @(Get-SelectedIds $k) }
+    $total = 0; foreach ($k in $script:ApplyLists) { $total += $sel[$k].Count }
+    if ($total -eq 0) { [void][System.Windows.MessageBox]::Show('Pick at least one thing first.', 'Quietpane'); return }
     # Needs administrator rights: Windows' own prompt, then a window with them - nothing is changed here,
-    # not even the parts that wouldn't need them, so one click is one decision.
+    # not even the parts that wouldn't need them, so one click is one decision. Clean-up ticks are carried
+    # to its own page, which is where the window with admin rights can find them again.
     if (-not $Preview -and (Get-ApplyNeedsAdmin)) {
-        $lists = @(Get-TabOptionKeys) + @(if ($key -eq 'apps') { 'deprovision' })
-        if (Request-Elevation 'apply' $key (Get-TickedPairs $lists)) { return }
+        $openOn = if ($sel['cleanup'].Count) { 'cleanup' } else { $key }
+        if (Request-Elevation 'apply' $openOn (Get-TickedPairs (@($script:ApplyLists) + 'deprovision'))) { return }
     }
+    $permanent = @()
+    # Discovery runs in a short-lived worker. Carry only the selected rows' comparison facts
+    # into the action worker; the engine still re-discovers every ID before doing anything.
+    $expected = @($sel['cleanup'] | ForEach-Object { $script:StorageFindingsById[$_] } | Where-Object { $_ })
     if (-not $Preview) {
-        $msg = switch ($key) {
-            'privacy' {
-                $line = "Go ahead with the $($ids.Count + $deviceIds.Count + $addonIds.Count) ticked item(s)?`n`nA restore point is saved first, so you can undo this from the Undo tab."
-                if ($addonIds.Count) { $line += "`n`nFor the $($addonIds.Count) add-on(s): the browser will say an administrator blocked them. That administrator is you, and Undo puts them back." }
-                $line
-            }
-            'apps'    {
-                $parts = @()
-                if ($startupIds.Count) { $parts += "stop $($startupIds.Count) thing(s) starting when you sign in - they still open when you start them, and Undo turns them back on" }
-                if ($ids.Count) { $parts += "remove $($ids.Count) app(s) - the Microsoft Store has them if you want them back" }
-                "Shall I " + ($parts -join ",`nand ") + "?"
-            }
-            'cleanup' { "Apply the selected storage actions?`n`nFiles use the Recycle Bin when they fit. Docker, hibernation and oversized-file effects are stated separately before they run." }
-            default   { "Go ahead with the $($ids.Count) ticked item(s)?`n`nA restore point is saved first, so you can undo this from the Undo tab." }
+        $privacyCount = $sel['privacy'].Count + $sel['devices'].Count + $sel['extensions'].Count
+        $lines = @()
+        if ($privacyCount) { $lines += "  Privacy: $privacyCount" }
+        if ($sel['vendors'].Count) { $lines += "  Telemetry: $($sel['vendors'].Count)" }
+        if ($sel['startup'].Count -or $sel['apps'].Count) {
+            $parts = @()
+            if ($sel['startup'].Count) { $parts += "stop $($sel['startup'].Count) starting at sign-in" }
+            if ($sel['apps'].Count) { $parts += "remove $($sel['apps'].Count) app(s)" }
+            $lines += '  Apps: ' + ($parts -join ', ')
         }
+        if ($sel['customize'].Count) { $lines += "  Personalize: $($sel['customize'].Count)" }
+        if ($sel['cleanup'].Count) { $lines += "  Free up space: $($sel['cleanup'].Count)" }
+        $msg = "Apply what is ticked on every page?`n`n" + ($lines -join "`n") + "`n`nA restore point is saved first, so you can undo the settings from the Undo tab."
+        if ($sel['apps'].Count) { $msg += ' Removed apps come back from the Microsoft Store.' }
+        if ($sel['extensions'].Count) { $msg += "`n`nFor the $($sel['extensions'].Count) add-on(s): the browser will say an administrator blocked them. That administrator is you, and Undo puts them back." }
+        if ($sel['cleanup'].Count) { $msg += "`n`nFiles use the Recycle Bin when they fit. Docker, hibernation and oversized-file effects are stated separately before they run." }
         if ([System.Windows.MessageBox]::Show($msg, 'Quietpane', 'YesNo', 'Question') -ne 'Yes') { return }
+        if ($sel['cleanup'].Count) {
+            $large = @($expected | Where-Object { $_.NeedsPermanentDelete })
+            if ($large.Count) {
+                $list = ($large | ForEach-Object { '  - {0} ({1})' -f $_.Identity, (Format-QpBytes $_.TotalBytes) }) -join "`n"
+                $first = "These selected items cannot fit in the Recycle Bin:`n`n$list`n`nDeleting them is permanent. Continue to a final confirmation?"
+                if ([System.Windows.MessageBox]::Show($first, 'Quietpane - permanent deletion', 'YesNo', 'Warning') -ne 'Yes') { return }
+                $second = "Final confirmation: permanently delete only the exact items listed above?`n`nProtected folders and changed targets will still be refused."
+                if ([System.Windows.MessageBox]::Show($second, 'Quietpane - confirm permanent deletion', 'YesNo', 'Warning') -ne 'Yes') { return }
+                $permanent = @($large | ForEach-Object { $_.Id })
+            }
+            $hib = @($expected | Where-Object { $_.ActionType -eq 'Hibernation' -and $_.Metadata.Enabled })
+            if ($hib.Count -and [System.Windows.MessageBox]::Show('Disabling hibernation frees the shown space, disables Hibernate, and may affect Fast Startup. Continue?', 'Quietpane - hibernation', 'YesNo', 'Warning') -ne 'Yes') { return }
+        }
     }
     $ui.LogBox.AppendText([Environment]::NewLine)
     Set-LogVisible $true   # preview/apply results are shown in the details log
     $after = if ($Preview) { $null } else { { param($r) Show-BatchSummary $r; Update-StateAfterChange } }
     $verb = if ($Preview) { 'Previewing' } else { 'Applying' }
-    switch ($key) {
-        'privacy' {
-            Start-Work -StatusText "$verb privacy changes..." -Params @{ Ids = $ids; Devices = $deviceIds; Addons = $addonIds; Preview = $Preview } -OnDone $after -Work {
-                param($Ids, $Devices, $Addons, $Preview)
-                # An empty list arrives as $null, and @($null).Count is 1 - so count real entries only.
-                $Ids = @($Ids | Where-Object { $_ }); $Devices = @($Devices | Where-Object { $_ }); $Addons = @($Addons | Where-Object { $_ })
-                if ($Ids.Count) { Invoke-QpPrivacy -Ids $Ids -Preview:$Preview }
-                if ($Devices.Count) { Invoke-QpDeviceAccess -Ids $Devices -Preview:$Preview }
-                if ($Addons.Count) { Invoke-QpExtension -Ids $Addons -Preview:$Preview }
-            }
-        }
-        'vendors' { Start-Work -StatusText "$verb brand and hardware changes..." -Params @{ Ids = $ids; Preview = $Preview } -OnDone $after -Work { param($Ids, $Preview) Invoke-QpVendor -Ids $Ids -Preview:$Preview } }
-        'apps'    {
-            Start-Work -StatusText "$verb apps and startup changes..." -Params @{ Ids = $ids; Startup = $startupIds; Preview = $Preview } -OnDone $after -Work {
-                param($Ids, $Startup, $Preview)
-                # An empty list arrives as $null, and @($null).Count is 1 - so count real entries only.
-                $Startup = @($Startup | Where-Object { $_ }); $Ids = @($Ids | Where-Object { $_ })
-                if ($Startup.Count) { Invoke-QpStartup -Ids $Startup -Preview:$Preview }
-                if ($Ids.Count) { Invoke-QpUninstallApplication -Ids $Ids -Preview:$Preview }
-            }
-        }
-        'cleanup' {
-            $permanent = @()
-            # Discovery runs in a short-lived worker. Carry only the selected rows' comparison facts
-            # into the action worker; the engine still re-discovers every ID before doing anything.
-            $expected = @($ids | ForEach-Object { $script:StorageFindingsById[$_] } | Where-Object { $_ })
-            if (-not $Preview) {
-                $large = @($ids | ForEach-Object { $script:StorageFindingsById[$_] } | Where-Object { $_ -and $_.NeedsPermanentDelete })
-                if ($large.Count) {
-                    $list = ($large | ForEach-Object { '  - {0} ({1})' -f $_.Identity, (Format-QpBytes $_.TotalBytes) }) -join "`n"
-                    $first = "These selected items cannot fit in the Recycle Bin:`n`n$list`n`nDeleting them is permanent. Continue to a final confirmation?"
-                    if ([System.Windows.MessageBox]::Show($first, 'Quietpane - permanent deletion', 'YesNo', 'Warning') -ne 'Yes') { return }
-                    $second = "Final confirmation: permanently delete only the exact items listed above?`n`nProtected folders and changed targets will still be refused."
-                    if ([System.Windows.MessageBox]::Show($second, 'Quietpane - confirm permanent deletion', 'YesNo', 'Warning') -ne 'Yes') { return }
-                    $permanent = @($large | ForEach-Object { $_.Id })
-                }
-                $hib = @($ids | ForEach-Object { $script:StorageFindingsById[$_] } | Where-Object { $_.ActionType -eq 'Hibernation' -and $_.Metadata.Enabled })
-                if ($hib.Count -and [System.Windows.MessageBox]::Show('Disabling hibernation frees the shown space, disables Hibernate, and may affect Fast Startup. Continue?', 'Quietpane - hibernation', 'YesNo', 'Warning') -ne 'Yes') { return }
-            }
-            Start-Work -StatusText "$verb storage changes..." -Params @{ Ids = $ids; Preview = $Preview; Permanent = $permanent; Expected = $expected } -OnDone $after -Work {
-                param($Ids, $Preview, $Permanent, $Expected)
-                Invoke-QpStorageCleanup -FindingIds $Ids -Preview:$Preview -PermanentDeleteIds $Permanent -ExpectedFindings $Expected
-            }
-        }
+    $params = @{ Preview = $Preview; Permanent = $permanent; Expected = $expected }
+    foreach ($k in $script:ApplyLists) { $params[$k] = $sel[$k] }
+    Start-Work -StatusText "$verb what is ticked on every page..." -Params $params -OnDone $after -Work {
+        param($privacy, $devices, $extensions, $customize, $vendors, $startup, $apps, $cleanup, $Preview, $Permanent, $Expected)
+        Invoke-QpSelection -Privacy $privacy -Devices $devices -Extensions $extensions -Customize $customize -Vendors $vendors `
+            -Startup $startup -Apps $apps -Cleanup $cleanup -PermanentDeleteIds $Permanent -ExpectedFindings $Expected -Preview:$Preview
     }
 }
 
@@ -4558,7 +5013,7 @@ function Draw-SeverityChart {
     }
     $centre = New-Object System.Windows.Controls.StackPanel
     $centre.Width = 96
-    [void]$centre.Children.Add((New-Text "$total" 30 'SemiBold' '#0F1B1C' '0' 'Fraunces, Georgia'))
+    [void]$centre.Children.Add((New-Text "$total" 30 'SemiBold' '#0F1B1C' '0' 'Segoe UI Variable Display, Segoe UI'))
     [void]$centre.Children.Add((New-Text $(if ($total -eq 1) { 'finding' } else { 'findings' }) 12 'Normal' '#4B5B5C' '0'))
     foreach ($c in $centre.Children) { $c.TextAlignment = 'Center' }
     [System.Windows.Controls.Canvas]::SetLeft($centre, $cx - 48); [System.Windows.Controls.Canvas]::SetTop($centre, $cy - 26)
@@ -4766,9 +5221,7 @@ function New-FindingButtons($f, [switch]$Compact) {
 
 function New-FindingCard($f) {
     $b = New-Object System.Windows.Controls.Border
-    $b.Background = Get-Brush '#FFFDF8'
-    $b.BorderBrush = Get-Brush '#E6DFCC'
-    $b.BorderThickness = Get-Thick '1,1,1,1'
+    Set-CardLook $b
     $b.Margin = Get-Thick '0,0,0,10'
     $b.Padding = Get-Thick '14,12'
     $sp = New-Object System.Windows.Controls.StackPanel
@@ -4780,7 +5233,7 @@ function New-FindingCard($f) {
     $chipText = New-Text ($f.Severity.ToUpper()) 11 'SemiBold' '#FFFDF8' '0'
     $chip.Child = $chipText
     [void]$head.Children.Add($chip)
-    [void]$head.Children.Add((New-Text $f.Title 16 'SemiBold' '#0F1B1C' '0' 'Fraunces, Georgia'))
+    [void]$head.Children.Add((New-Text $f.Title 16 'SemiBold' '#0F1B1C' '0' 'Segoe UI Variable Display, Segoe UI'))
     [void]$sp.Children.Add($head)
     # Who found it, in plain words; the rest of the fine print is under Technical details.
     $by = if ($f.Source -eq 'Microsoft Defender') { 'Found by Microsoft Defender' } else { 'Quietpane''s own check - a warning sign, not proof' }
@@ -4839,7 +5292,7 @@ function Show-Findings {
     $rank = @{ Critical = 0; High = 1; Medium = 2; Low = 3; Info = 4 }
     $shown = @($list | Sort-Object { $rank[$_.Severity] } | Select-Object -First 60)
     $heading = if ($script:SevFilter -eq 'All') { 'What we found' } else { "$($script:SevFilter) findings" }
-    [void]$script:FindingsPanel.Children.Add((New-Text $heading 16 'SemiBold' '#117A68' '0,4,0,8' 'Fraunces, Georgia'))
+    [void]$script:FindingsPanel.Children.Add((New-Text $heading 16 'SemiBold' '#117A68' '0,4,0,8' 'Segoe UI Variable Display, Segoe UI'))
     # Buttons only appear where there is a file left to act on. Say so once, rather than leaving
     # people wondering why a finding has no buttons.
     if (-not @($shown | Where-Object { Test-FindingActionable $_ }).Count) {
@@ -4915,7 +5368,7 @@ function Update-QuarantineList {
     $script:QuarantinePanel.Children.Clear()
     if (-not $script:Elevated) {
         $script:QuarantineBox.Visibility = 'Visible'
-        $script:QuarantineBox.Header = New-Text 'In quarantine' 14.5 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+        $script:QuarantineBox.Header = New-Text 'In quarantine' 14.5 'SemiBold' '#117A68' '0' 'Segoe UI Variable Display, Segoe UI'
         [void]$script:QuarantinePanel.Children.Add((New-Text 'Quietpane keeps quarantined files where only administrators can look.' 12.5 'Normal' '#4B5B5C' '0,0,0,8'))
         $script:BtnQuarantineOpen = New-Button "Open with admin rights to see what's in quarantine" '0'
         $script:BtnQuarantineOpen.HorizontalAlignment = 'Left'
@@ -4932,7 +5385,7 @@ function Update-QuarantineList {
         return
     }
     $script:QuarantineBox.Visibility = 'Visible'
-    $script:QuarantineBox.Header = New-Text ('In quarantine ({0})' -f $items.Count) 14.5 'SemiBold' '#117A68' '0' 'Fraunces, Georgia'
+    $script:QuarantineBox.Header = New-Text ('In quarantine ({0})' -f $items.Count) 14.5 'SemiBold' '#117A68' '0' 'Segoe UI Variable Display, Segoe UI'
     [void]$script:QuarantinePanel.Children.Add((New-Text 'Moved where they can''t run - still on this PC until you delete them.' 12.5 'Normal' '#4B5B5C' '0,0,0,8'))
     foreach ($i in $items) {
         $row = New-Object System.Windows.Controls.Border
@@ -5012,7 +5465,7 @@ function Update-ScanSummary {
         -Seconds ([int]$script:ScanSeconds) -Outstanding $outstanding -IsAdmin $script:Elevated -Cancelled ([bool]$r.Cancelled) `
         -NotVisible @($(if ($r.PSObject.Properties['NotVisible']) { $r.NotVisible } else { @() }))
     $script:SummaryStack.Children.Clear()
-    [void]$script:SummaryStack.Children.Add((New-Text 'How it went' 16 'SemiBold' '#117A68' '0,0,0,6' 'Fraunces, Georgia'))
+    [void]$script:SummaryStack.Children.Add((New-Text 'How it went' 16 'SemiBold' '#117A68' '0,0,0,6' 'Segoe UI Variable Display, Segoe UI'))
     foreach ($l in $s.Lines) { [void]$script:SummaryStack.Children.Add((New-Text $l 13.5 'Normal' '#0F1B1C' '0,0,0,3')) }
     [void]$script:SummaryStack.Children.Add((New-Text $s.NextStep 13.5 'SemiBold' '#117A68' '0,8,0,0'))
     $script:SummaryPanel.Visibility = 'Visible'
@@ -5111,6 +5564,7 @@ $btnStopScan.Add_Click({
 $btnScan.Add_Click({ Start-SafetyScan $false })
 $btnScanDeep.Add_Click({ Start-SafetyScan $true })
 $btnHomeScan.Add_Click({ Select-Tab 'scan'; Start-SafetyScan $false })
+$btnHomeDebloat.Add_Click({ Select-Tab 'customize' })
 
 # ---- One click
 function Show-HomeResult($r) {
@@ -5719,11 +6173,15 @@ function Test-Shields {
     $was = $script:Elevated
     $user = @($script:Options['privacy'] | Where-Object { $_.Id -eq 'priv.feedback' })[0]
     $admin = @($script:Options['privacy'] | Where-Object { $_.Id -eq 'tel.diagtrack' })[0]
-    $saved = @{ U = $user.NeedsAdmin; A = $admin.NeedsAdmin }
+    $look = @($script:Options['customize'])[0]
+    $saved = @{ U = $user.NeedsAdmin; A = $admin.NeedsAdmin; L = $look.NeedsAdmin }
+    # Apply covers every page, so every page starts clear, and is put back as it was afterwards.
+    $before = @{}
+    foreach ($k in $script:ApplyLists) { $before[$k] = @(Get-SelectedIds $k) }
     try {
         $script:Elevated = $false
         Select-Tab 'privacy'
-        foreach ($k in 'privacy', 'devices', 'extensions') { foreach ($o in $script:Options[$k]) { $o.CheckBox.IsChecked = $false } }
+        foreach ($k in $script:ApplyLists) { foreach ($o in $script:Options[$k]) { $o.CheckBox.IsChecked = $false } }
         $user.NeedsAdmin = $false; $admin.NeedsAdmin = $true
         $user.CheckBox.IsChecked = $true; Update-TickCount
         $plain = -not (Test-Shielded $ui.BtnApply)
@@ -5734,11 +6192,16 @@ function Test-Shields {
         $admin.CheckBox.IsChecked = $false; Update-TickCount
         $only = -not (Test-Shielded $ui.BtnApply) -and (Get-ButtonLabel $ui.BtnApply) -eq 'Apply 1 selected'
         $admin.CheckBox.IsChecked = $true; Update-TickCount
+        # A tick on another page counts on this page's Apply, and goes to the admin window with the rest.
+        $look.NeedsAdmin = $false; $look.CheckBox.IsChecked = $true; Update-TickCount
+        $every = (Get-ButtonLabel $ui.BtnApply) -eq 'Apply 3 selected'
         $script:LastElevationRequest = $null
         Invoke-Selected $false
         $req = $script:LastElevationRequest
         $asked = [bool]($req -and $req.Pending -eq 'apply' -and $req.Tab -eq 'privacy' -and -not $script:Job -and
             @($req.Ticks | Where-Object { $_[0] -eq 'privacy' -and $_[1] -eq 'tel.diagtrack' }).Count -eq 1)
+        $every = $every -and [bool]($req -and @($req.Ticks | Where-Object { $_[0] -eq 'customize' -and $_[1] -eq [string]$look.Id }).Count -eq 1)
+        $look.CheckBox.IsChecked = $false; Update-TickCount
         $others = (Test-Shielded $btnOneClick) -and (Test-Shielded $btnShortcut) -and (Test-Shielded $script:BtnMachineUndo)
         $unnamed = @(Get-UnnamedControls).Count
         $script:Elevated = $true
@@ -5746,13 +6209,52 @@ function Test-Shields {
         $none = -not (Test-Shielded $ui.BtnApply) -and (Get-ButtonLabel $ui.BtnApply) -eq 'Apply 2 selected'
     } finally {
         $script:Elevated = $was
-        $user.NeedsAdmin = $saved.U; $admin.NeedsAdmin = $saved.A
-        foreach ($o in $user, $admin) { $o.CheckBox.IsChecked = $false }
+        $user.NeedsAdmin = $saved.U; $admin.NeedsAdmin = $saved.A; $look.NeedsAdmin = $saved.L
+        foreach ($k in $script:ApplyLists) { foreach ($o in $script:Options[$k]) { $o.CheckBox.IsChecked = ($before[$k] -contains $o.Id) } }
         Update-TickCount
         Select-Tab 'home'
     }
-    'follows the ticks: {0}; only for what needs it: {1}; named with help: {2}; asks instead of changing: {3}; one-click, shortcuts and machine undo: {4}; none with admin rights: {5}; unnamed controls: {6}' -f
-        $follows, $only, $named, $asked, $others, $none, $unnamed
+    'follows the ticks: {0}; only for what needs it: {1}; named with help: {2}; asks instead of changing: {3}; one-click, shortcuts and machine undo: {4}; none with admin rights: {5}; unnamed controls: {6}; every page in one Apply: {7}' -f
+        $follows, $only, $named, $asked, $others, $none, $unnamed, $every
+}
+
+function Test-ChoicesFile {
+    <#
+        A choices file saved from what is ticked, read back and loaded into the window: only boxes really
+        on screen are ticked, anything else in the file is left out and counted, a broken file ticks
+        nothing, and nothing on the PC is changed. The files are its own, in Temp.
+    #>
+    $names = 'Invoke-QpPrivacy', 'Invoke-QpVendor', 'Invoke-QpCustomize', 'Invoke-QpRecommended', 'Invoke-QpUndo'
+    $script:ChangeCalls = New-Object System.Collections.ArrayList
+    foreach ($n in $names) { Set-Item "function:script:$n" ([scriptblock]::Create("[void]`$script:ChangeCalls.Add('$n')")) }
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('qp-choices-' + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($dir)
+    $ticked = { (@($script:Options['privacy'] | Where-Object { $_.CheckBox.IsChecked } | ForEach-Object { $_.Id }) -join ',') }
+    try {
+        foreach ($o in @($script:Options['privacy'])) { $o.CheckBox.IsChecked = ($o.Id -ceq 'priv.feedback') }
+        $file = Join-Path $dir 'mine.json'
+        $saved = Save-QpChoices -Path $file -Choices (Get-TickedChoices)
+        foreach ($o in @($script:Options['privacy'])) { $o.CheckBox.IsChecked = $false }
+        Set-TicksFromChoices (Read-QpChoices -Path $file)
+        $back = (& $ticked) -eq 'priv.feedback'
+        $mixed = Join-Path $dir 'mixed.json'
+        [IO.File]::WriteAllText($mixed, '{"Quietpane":"choices","Version":1,"Choices":{"privacy":["tel.diagtrack","no.such.setting"],"customize":["fe.extensions"]}}')
+        Set-TicksFromChoices (Read-QpChoices -Path $mixed)
+        # Personalize is on screen now, so its choice is ticked too; only the unknown one is counted.
+        $custom = (@($script:Options['customize'] | Where-Object { $_.CheckBox.IsChecked } | ForEach-Object { $_.Id }) -join ',') -eq 'fe.extensions'
+        $only = ((& $ticked) -eq 'tel.diagtrack') -and $custom
+        $counted = $ui.Status.Text -match ' 1 in the file '
+        $broken = Join-Path $dir 'broken.json'
+        [IO.File]::WriteAllText($broken, '{"Quietpane":"choices","Version":1,"Choices":{"privacy":["priv.feedback"]},"Run":"calc"}')
+        Set-TicksFromChoices (Read-QpChoices -Path $broken)
+        $refused = ($ui.Status.Text -match 'Nothing was ticked') -and ((& $ticked) -eq 'tel.diagtrack')
+        $nothing = $script:ChangeCalls.Count -eq 0
+    } finally {
+        foreach ($n in $names) { Remove-Item "function:script:$n" -ErrorAction SilentlyContinue }
+        foreach ($o in @($script:Options['privacy']) + @($script:Options['customize'])) { $o.CheckBox.IsChecked = $false }
+        [IO.Directory]::Delete($dir, $true)
+    }
+    'saved: {0}; read back: {1}; only what is on screen: {2}; the rest counted: {3}; a broken file ticks nothing: {4}; nothing changed: {5}' -f $saved, $back, $only, $counted, $refused, $nothing
 }
 
 function Test-RelaunchView {
@@ -5924,12 +6426,13 @@ function Test-Glance {
 function Test-HealthLayout {
     <#
         The two columns at the window's usual width and at its narrowest: side by side when there is
-        room, the list underneath when there is not - and nothing cut off at the right either way.
+        room, the list underneath when there is not - and nothing cut off at the right either way. The
+        pages stay in one column down the left at both widths.
     #>
     $was = $ui.Tabs.SelectedIndex
     $ui.Tabs.SelectedIndex = 1
     $wasWidth = $window.Width
-    $result = foreach ($w in 1100, 760) {
+    $result = foreach ($w in 1200, 760) {
         $window.Width = $w
         Update-TabIcons $w
         $root = $window.Content
@@ -5940,8 +6443,9 @@ function Test-HealthLayout {
         $fits = ($healthLeft.ActualWidth + $healthLeft.Margin.Right -le $sv.ViewportWidth) -and ($healthRight.ActualWidth -le $sv.ViewportWidth)
         $side = ($at.X -gt 0 -and [math]::Abs($at.Y) -lt 1)
         $under = ($at.Y -ge $healthLeft.ActualHeight - 1)
-        $tabRow = @($ui.Tabs.Items | ForEach-Object { [math]::Round($_.TranslatePoint([System.Windows.Point]::new(0, 0), $ui.Tabs).Y) } | Sort-Object -Unique).Count -eq 1
-        '{0}: {1}, fits {2}, tabs on one row {3}' -f $w, $(if ($side) { 'side by side' } elseif ($under) { 'list underneath' } else { 'overlapping' }), $fits, $tabRow
+        $at0 = @($ui.Tabs.Items | ForEach-Object { $_.TranslatePoint([System.Windows.Point]::new(0, 0), $ui.Tabs) })
+        $column = (@($at0 | ForEach-Object { [math]::Round($_.X) } | Sort-Object -Unique).Count -eq 1) -and (@($at0 | ForEach-Object { [math]::Round($_.Y) } | Sort-Object -Unique).Count -eq $at0.Count)
+        '{0}: {1}, fits {2}, pages in one column {3}' -f $w, $(if ($side) { 'side by side' } elseif ($under) { 'list underneath' } else { 'overlapping' }), $fits, $column
     }
     $window.Width = $wasWidth
     Update-TabIcons $wasWidth
@@ -5964,7 +6468,8 @@ function Test-Theme {
     $dark = ("$($window.Background.Color)" -eq (& $want '#FAF6EC' 'Dark')) -and ("$($ink.Color)" -eq (& $want '#0F1B1C' 'Dark')) -and
         ("$($bar.Color)" -eq (& $want 'bar.ok' 'Dark'))
     Set-Theme 'Light'
-    $light = ("$($window.Background.Color)" -eq '#FFFAF6EC') -and ("$($ink.Color)" -eq '#FF0F1B1C') -and ("$($bar.Color)" -eq '#FF117A68')
+    $light = ("$($window.Background.Color)" -eq (& $want '#FAF6EC' 'Light')) -and ("$($ink.Color)" -eq (& $want '#0F1B1C' 'Light')) -and
+        ("$($bar.Color)" -eq (& $want 'bar.ok' 'Light'))
     # Following Windows: what Windows says is faked here, so this proves the logic without changing
     # anybody's settings. Match Windows follows it; a fixed choice ignores it.
     $wasChoice = $script:AppearanceChoice
@@ -6023,7 +6528,94 @@ function Test-Badge {
     return ($drawn -and $null -eq $window.TaskbarItemInfo.Overlay -and $window.Title -eq 'Quietpane - by KomodoWorks')
 }
 
+function Get-PageExpanders($Element) {
+    <# Every section on a page, those inside other sections too, open or closed. #>
+    foreach ($c in [System.Windows.LogicalTreeHelper]::GetChildren($Element)) {
+        if ($c -is [System.Windows.Controls.Expander]) { $c }
+        if ($c -is [System.Windows.DependencyObject]) { Get-PageExpanders $c }
+    }
+}
+
+function Save-WindowPicture([string]$Path) {
+    <# The window as it is now, laid out at its own size and saved as a PNG. Nothing is shown on screen. #>
+    Update-TabIcons $window.Width
+    $root = $window.Content
+    $size = [System.Windows.Size]::new([double]$window.Width, [double]$window.Height - 40)
+    $root.Measure($size)
+    $root.Arrange([System.Windows.Rect]::new($size))
+    $root.UpdateLayout()
+    $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap([int]$size.Width, [int]$size.Height, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+    $bg = New-Object System.Windows.Media.DrawingVisual
+    $dc = $bg.RenderOpen(); $dc.DrawRectangle((Get-Brush '#FAF6EC'), $null, [System.Windows.Rect]::new($size)); $dc.Close()
+    $rtb.Render($bg)
+    $rtb.Render($root)
+    $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+    $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+    $fs = [IO.File]::Create($Path)
+    try { $enc.Save($fs) } finally { $fs.Close() }
+}
+
 if ($SelfTest) {
+    if ($env:QP_PAGES) {
+        # Every page, in the light and in the dark, saved as a picture into that folder from this PC's real
+        # state (read-only, as the snapshot does), and every control checked for a name in both.
+        Update-FromState (& $script:ReadState)
+        [void][IO.Directory]::CreateDirectory($env:QP_PAGES)
+        $drawn = 0; $full = 0; $unnamed = @(); $menu = @()
+        $choice0 = $script:AppearanceChoice
+        foreach ($t in 'Light', 'Dark') {
+            Set-Theme $t
+            # Settings shows the theme being drawn as picked. The choice is set first, so ticking its button
+            # changes nothing and writes nothing.
+            $script:AppearanceChoice = $t
+            $script:AppearButtons[$t].IsChecked = $true
+            for ($i = 0; $i -lt $ui.Tabs.Items.Count; $i++) {
+                $ui.Tabs.SelectedIndex = $i
+                Update-Buttons
+                $file = Join-Path $env:QP_PAGES ('{0}-{1:D2}-{2}.png' -f $t.ToLowerInvariant(), $i, [string]$ui.Tabs.SelectedItem.Tag)
+                Save-WindowPicture $file
+                if ((Get-Item -LiteralPath $file).Length -gt 1000) { $drawn++ }
+            }
+            $unnamed += @(Get-UnnamedControls | ForEach-Object { "$t/$_" })
+            # The menu, closed and then open: open, it shows every name over the page, and the page stays put.
+            $ui.Tabs.SelectedIndex = 0
+            $page = $ui.Tabs.Template.FindName('PART_SelectedContentHost', $ui.Tabs)
+            Set-NavOpen $false
+            Save-WindowPicture (Join-Path $env:QP_PAGES ('{0}-menu-closed.png' -f $t.ToLowerInvariant()))
+            $x0 = $page.TranslatePoint([System.Windows.Point]::new(0, 0), $window.Content).X; $w0 = $script:NavPane.ActualWidth
+            Set-NavOpen $true
+            Save-WindowPicture (Join-Path $env:QP_PAGES ('{0}-menu-open.png' -f $t.ToLowerInvariant()))
+            $x1 = $page.TranslatePoint([System.Windows.Point]::new(0, 0), $window.Content).X; $w1 = $script:NavPane.ActualWidth
+            $names = @($script:TabWordBlocks | Where-Object { $_.Visibility -eq 'Visible' }).Count
+            Set-NavOpen $false
+            $menu += ('{0}: closed {1}, open {2}, page moved {3}' -f $t, $(if ($w0 -le 64) { 'icons only' } else { "$w0 wide" }),
+                $(if ($w1 -gt $w0 -and $names -eq $ui.Tabs.Items.Count) { 'every name' } else { "$names names" }), ([math]::Abs($x1 - $x0) -ge 0.5))
+            # Every page once more at its full length with every section open, so nothing below the fold or
+            # inside a closed section goes unchecked. The window is made as tall as the page, then put back.
+            $h0 = $window.Height
+            for ($i = 0; $i -lt $ui.Tabs.Items.Count; $i++) {
+                $ui.Tabs.SelectedIndex = $i
+                Update-Buttons
+                $sv = $ui.Tabs.SelectedItem.Content
+                $opened = @(Get-PageExpanders $sv.Content | Where-Object { -not $_.IsExpanded })
+                foreach ($ex in $opened) { $ex.IsExpanded = $true }
+                $size = [System.Windows.Size]::new([double]$window.Width, [double]$h0 - 40)
+                $window.Content.Measure($size); $window.Content.Arrange([System.Windows.Rect]::new($size)); $window.Content.UpdateLayout()
+                $window.Height = [math]::Min($h0 + [math]::Max(0, $sv.ExtentHeight - $sv.ViewportHeight) + 8, 16000)
+                $file = Join-Path $env:QP_PAGES ('{0}-full-{1:D2}-{2}.png' -f $t.ToLowerInvariant(), $i, [string]$ui.Tabs.SelectedItem.Tag)
+                Save-WindowPicture $file
+                if ((Get-Item -LiteralPath $file).Length -gt 1000) { $full++ }
+                foreach ($ex in $opened) { $ex.IsExpanded = $false }
+                $window.Height = $h0
+            }
+        }
+        $script:AppearanceChoice = $choice0
+        Set-Theme 'Light'
+        'pages: {0} of {1} drawn, unnamed controls: {2} {3}' -f $drawn, (2 * $ui.Tabs.Items.Count), $unnamed.Count, ($unnamed -join ',')
+        'full pages: {0} of {1} drawn' -f $full, (2 * $ui.Tabs.Items.Count)
+        'menu: ' + ($menu -join '; ')
+        return
+    }
     # A PC with nothing on it at all: every part of the window has to cope with empty lists and with
     # a part that could not be read, rather than leaving a blank tab behind.
     if ($env:QP_EMPTYSTATE) {
@@ -6076,21 +6668,8 @@ if ($SelfTest) {
         Update-Buttons
         Update-PlaceControls   # read-only: shows the sign-in switches as they really are
         if ($SnapshotWidth -gt 0) { $window.Width = $SnapshotWidth }
-        Update-TabIcons $window.Width
         if ($SnapshotHeight -gt 0) { $window.Height = $SnapshotHeight }
-        $root = $window.Content
-        $size = [System.Windows.Size]::new([double]$window.Width, [double]$window.Height - 40)
-        $root.Measure($size)
-        $root.Arrange([System.Windows.Rect]::new($size))
-        $root.UpdateLayout()
-        $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap([int]$size.Width, [int]$size.Height, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
-        $bg = New-Object System.Windows.Media.DrawingVisual
-        $dc = $bg.RenderOpen(); $dc.DrawRectangle((Get-Brush '#FAF6EC'), $null, [System.Windows.Rect]::new($size)); $dc.Close()
-        $rtb.Render($bg)
-        $rtb.Render($root)
-        $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
-        $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
-        $fs = [IO.File]::Create($Snapshot); $enc.Save($fs); $fs.Close()
+        Save-WindowPicture $Snapshot
     }
     $iconSizes = if ($window.Icon.Decoder) { @($window.Icon.Decoder.Frames).Count } else { 0 }
     $unnamed = @(Get-UnnamedControls)
@@ -6111,6 +6690,7 @@ if ($SelfTest) {
     'holding up: ' + (Test-SteadyCard)
     'theme: ' + (Test-Theme)
     'updates: ' + (Test-UpdateOffer)
+    'choices: ' + (Test-ChoicesFile)
     return
 }
 

@@ -15,6 +15,7 @@ The architecture says what Quietpane is designed to do. An audit is the evidence
 | Release | Review | Date |
 |---|---|---|
 | 2.1 | [Quietpane 2.1 Internal Security Engineering Review](audits/2026-09-quietpane-2.1-security-audit.md) - and its [verification evidence](evidence/2.1/README.md) | September 2026 |
+| 3.0 (not yet released) | [Quietpane 3.0 Security Addendum](audits/2026-12-quietpane-3.0-security-addendum.md) - what 3.0 adds to the 2.1 review: new machine-wide settings, another account and new accounts, files of choices and the command line | December 2026 |
 
 These reports are internal engineering reviews, carried out by the project itself, unless a report explicitly says otherwise. None is an independent audit, a certification or a penetration test.
 

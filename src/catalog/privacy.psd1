@@ -7,10 +7,18 @@
 #   Short       a few plain words shown under it (keep any side effect here)
 #   Description the full explanation, shown when you point at the item (be honest about side effects)
 #   Recommended $true = ticked by "Select recommended"
+#   MinBuild    optional: the first Windows build the item is for (22000 = Windows 11). Outside MinBuild and
+#   MaxBuild    MaxBuild (both included) the item shows as [not on this PC] and is never changed.
+#   Choice      optional: items with the same Choice answer one either/or question (where the taskbar
+#               sits, say), so only one of them can be picked at a time.
+#   RestartsExplorer  optional: $true when the change only shows once Explorer starts afresh.
 #   Actions     list of changes. Types:
 #                 Service  Name, StartType (Disabled | Manual | Automatic)
 #                 Task     Path, Name (wildcards allowed) - tasks are DISABLED, never deleted
 #                 Reg      Path, Name, Value, Kind (DWord default | String)
+#                 RegDelete  Path, Name - removes one value (never a key); Undo puts back what was there
+#                 WindowsFeature  Name, State (Enabled | Disabled) - an optional part of Windows; never
+#                          downloads anything, and takes effect after a restart
 #                 Env      Name, Value (machine-wide environment variable)
 #                 VSCodeTelemetry  (no parameters)
 # Every action is recorded in a restore point and can be undone from the Undo tab.
@@ -44,6 +52,7 @@
                 @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'LimitDiagnosticLogCollection'; Value = 1 }
                 @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'LimitDumpCollection'; Value = 1 }
                 @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'AllowDeviceNameInTelemetry'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection'; Name = 'AllowTelemetry'; Value = 0 }
             )
         }
         @{
@@ -59,6 +68,7 @@
                 @{ Type = 'Task'; Path = '\Microsoft\Windows\Application Experience\'; Name = 'ProgramDataUpdater' }
                 @{ Type = 'Task'; Path = '\Microsoft\Windows\Customer Experience Improvement Program\'; Name = '*' }
                 @{ Type = 'Task'; Path = '\Microsoft\Windows\Autochk\'; Name = 'Proxy' }
+                @{ Type = 'Task'; Path = '\Microsoft\Windows\DiskDiagnostic\'; Name = 'Microsoft-Windows-DiskDiagnosticDataCollector' }
                 @{ Type = 'Task'; Path = '\Microsoft\Windows\Device Information\'; Name = '*' }
                 @{ Type = 'Task'; Path = '\Microsoft\Windows\DiskFootprint\'; Name = 'Diagnostics' }
                 @{ Type = 'Task'; Path = '\Microsoft\Windows\Feedback\Siuf\'; Name = '*' }
@@ -131,10 +141,11 @@
             Group       = 'Privacy'
             Title       = 'Turn off the advertising ID'
             Short       = 'Apps can''t follow you around for ads.'
-            Description = 'Apps can no longer use a per-user ID to personalise ads across apps.'
+            Description = 'Apps can no longer use a per-user ID to personalise ads across apps. Websites also stop being handed your list of languages to tailor what they show.'
             Recommended = $true
             Actions     = @(
                 @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo'; Name = 'Enabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKCU:\Control Panel\International\User Profile'; Name = 'HttpAcceptLanguageOptOut'; Value = 1 }
                 @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo'; Name = 'DisabledByGroupPolicy'; Value = 1 }
             )
         }
@@ -187,6 +198,18 @@
                 @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\InputPersonalization'; Name = 'RestrictImplicitInkCollection'; Value = 1 }
                 @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\InputPersonalization\TrainedDataStore'; Name = 'HarvestContacts'; Value = 0 }
                 @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Personalization\Settings'; Name = 'AcceptedPrivacyPolicy'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Input\TIPC'; Name = 'Enabled'; Value = 0 }
+            )
+        }
+        @{
+            Id          = 'priv.applaunch'
+            Group       = 'Privacy'
+            Title       = 'Stop Windows tracking which apps you open'
+            Short       = 'Side effect: Start no longer lists your most used apps.'
+            Description = 'Windows stops keeping track of the apps you start, which it uses to tailor Start and search. Side effect: the "Most used" list in Start goes. Leave unticked if you use it.'
+            Recommended = $false
+            Actions     = @(
+                @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'Start_TrackProgs'; Value = 0 }
             )
         }
         @{
@@ -234,6 +257,17 @@
                 @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location'; Name = 'Value'; Value = 'Deny'; Kind = 'String' }
             )
         }
+        @{
+            Id          = 'priv.findmydevice'
+            Group       = 'Privacy'
+            Title       = 'Turn off Find my device'
+            Short       = 'Side effect: you can''t locate this PC if it''s lost.'
+            Description = 'This PC stops reporting where it is so you can find it from your Microsoft account. Side effect: if it is lost or stolen, you can''t see where it is. Leave unticked on a laptop you carry around.'
+            Recommended = $false
+            Actions     = @(
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\FindMyDevice'; Name = 'AllowFindMyDevice'; Value = 0 }
+            )
+        }
 
         # ---------------------------------------------------------------- Ads, tips & suggestions
         @{
@@ -258,7 +292,7 @@
             Group       = 'Ads, tips & suggestions'
             Title       = 'Turn off tips and "finish setting up" nags'
             Short       = 'Big updates can bring these back.'
-            Description = 'Also disables the SoftLanding tips tasks. Windows sometimes recreates those tasks after big updates - just run this again.'
+            Description = 'Tips and offers in Start, Settings, File Explorer, notifications and the Share window, and the "let''s finish setting up" screens. Also disables the SoftLanding tips tasks. Windows sometimes recreates those tasks after big updates - just run this again.'
             Recommended = $true
             Actions     = @(
                 @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SoftLandingEnabled'; Value = 0 }
@@ -269,6 +303,17 @@
                 @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-353696Enabled'; Value = 0 }
                 @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-353698Enabled'; Value = 0 }
                 @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement'; Name = 'ScoobeSystemSettingEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-338393Enabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SystemSettings\AccountNotifications'; Name = 'EnableAccountNotifications'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'ShowSyncProviderNotifications'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.Suggested'; Name = 'Enabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.BackupReminder'; Name = 'Enabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Mobility'; Name = 'OptedIn'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP'; Name = 'EnablePromotionalAppsForShare'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent'; Name = 'DisableConsumerAccountStateContent'; Value = 1 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent'; Name = 'DisableCopilotPinScreen'; Value = 1 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent'; Name = 'DisableGetStarted'; Value = 1 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'; Name = 'HideRecommendedPersonalizedSites'; Value = 1 }
                 @{ Type = 'Task'; Path = '\SoftLanding\*'; Name = '*' }
             )
         }
@@ -383,6 +428,44 @@
                 @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'PersonalizationReportingEnabled'; Value = 0 }
                 @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'UserFeedbackAllowed'; Value = 0 }
                 @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'EdgeShoppingAssistantEnabled'; Value = 0 }
+            )
+        }
+        @{
+            Id          = 'app.edgeads'
+            Group       = 'Browsers & other software'
+            Title       = 'Microsoft Edge: turn off ads and suggestions'
+            Short       = 'A plain new tab page, and no Rewards or default-browser nags.'
+            Description = 'Edge''s new tab page loses its news and promoted sites, and Edge stops showing Rewards, recommendations, wallet and Acrobat offers, its first-run screens and requests to become your default browser. Typos in the address bar are no longer sent to Microsoft for suggestions. Edge may show "Managed by your organization" - that only means a policy is set.'
+            Recommended = $true
+            Actions     = @(
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'NewTabPageContentEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'NewTabPageHideDefaultTopSites'; Value = 1 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'TabServicesEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'AlternateErrorPagesEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'ShowRecommendationsEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'WalletDonationEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'HideFirstRunExperience'; Value = 1 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'ShowMicrosoftRewards'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'DefaultBrowserSettingEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'DefaultBrowserSettingsCampaignEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'SpotlightExperiencesAndRecommendationsEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'ShowAcrobatSubscriptionButton'; Value = 0 }
+            )
+        }
+        @{
+            Id          = 'app.brave'
+            Group       = 'Browsers & other software'
+            Title       = 'Brave: turn off VPN, wallet, AI chat and rewards'
+            Short       = 'Browsing stays the same. Harmless if Brave isn''t installed.'
+            Description = 'Hides Brave''s built-in extras: VPN, crypto wallet, Leo AI chat, Rewards, Talk and News. Browsing and ad blocking stay the same. Brave may show "Managed by your organization" - that only means a policy is set.'
+            Recommended = $false
+            Actions     = @(
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Name = 'BraveVPNDisabled'; Value = 1 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Name = 'BraveWalletDisabled'; Value = 1 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Name = 'BraveAIChatEnabled'; Value = 0 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Name = 'BraveRewardsDisabled'; Value = 1 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Name = 'BraveTalkDisabled'; Value = 1 }
+                @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Name = 'BraveNewsDisabled'; Value = 1 }
             )
         }
         @{

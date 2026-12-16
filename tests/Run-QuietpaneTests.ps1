@@ -1356,7 +1356,8 @@ Test-Case 'reading the PC in four groups side by side gives exactly the same ans
         $same = @($keys | Where-Object { (Shape $a $_) -ceq (Shape $b $_) })
         '{0}|{1}|{2}' -f ($keys -join ','), ($same.Count -eq $keys.Count), (($a.Problems -join ';') -ceq ($b.Problems -join ';'))
     } -args (Join-Path $root 'src\Quietpane.psm1') 2>&1 | Out-String
-    $out.Trim() -eq 'Addons,Apps,Cleanup,Devices,InstalledApps,Limited,Policy,Privacy,Problems,Restore,SignIn,Startup,Vendors|True|True'
+    # Customize (4.0) is the Personalize page's settings.
+    $out.Trim() -eq 'Addons,Apps,Cleanup,Customize,Devices,InstalledApps,Limited,Policy,Privacy,Problems,Restore,SignIn,Startup,Vendors|True|True'
 }
 Test-Case 'asking Task Scheduler directly lists exactly the tasks Get-ScheduledTask lists' {
     # Names and whether each is switched off; "running" or "ready" can change between the two reads.
@@ -2031,7 +2032,7 @@ Test-Case 'every privacy setting has a plain title and a short line, with the fu
     $longTitles = @($items | Where-Object { @("$($_.Title)" -split '\s+').Count -gt 9 })
     $longShorts = @($items | Where-Object { @("$($_.Short)" -split '\s+').Count -gt 12 })
     $jargon = @($items | Where-Object { $_.Title -match '(?i)DiagTrack|group-policy|CEIP|registry|policy value' })
-    $items.Count -eq 32 -and @($items | Where-Object { -not $_.Short }).Count -eq 0 -and
+    $items.Count -eq 36 -and @($items | Where-Object { -not $_.Short }).Count -eq 0 -and
     @($items | Where-Object { -not $_.Description }).Count -eq 0 -and
     $longTitles.Count -eq 0 -and $longShorts.Count -eq 0 -and $jargon.Count -eq 0
 }
@@ -2045,8 +2046,8 @@ Test-Case 'the live tiles rank what matters, merge the busy list and never draw 
     $cardsOut -match 'live tiles: verdict worst first: True; held back named: True; memory word: True; drive heat: True; video memory folded in: True; 2 rows: A game 88% of the graphics card / Windows Explorer 6% of the processor; drive life: True; calm: True; nothing invented: True'
 }
 Test-Case 'Health keeps two columns when there is room, and puts the list underneath when there is not' {
-    # At the usual width and at the narrowest the window allows: nothing cut off, the tabs on one row.
-    $cardsOut -match 'health layout: 1100: side by side, fits True, tabs on one row True; 760: list underneath, fits True, tabs on one row True'
+    # At the usual width and at the narrowest the window allows: nothing cut off, the pages in one column down the left.
+    $cardsOut -match 'health layout: 1200: side by side, fits True, pages in one column True; 760: list underneath, fits True, pages in one column True'
 }
 Test-Case 'the Health list shows what the PC shares, and leaves out or says "not shared" for what it does not' {
     # Made-up PCs drawn into the real window: everything shared, nothing shared, offline, and Fahrenheit.
@@ -2056,8 +2057,8 @@ Test-Case 'a switch in Settings shows on only once the change is made, and a fai
     # Flipped the way a screen reader flips it, against a pretend sign-in task: nothing on this PC is touched.
     $cardsOut -match 'switches: greyed until known: True; starts off: True; on only once done: True; not shown early: True; watch follows: True; a failed switch-off stays on: True; a failed switch-on stays off: True; unit: True; without admin rights it asks and changes nothing: True'
 }
-Test-Case 'Windows'' shield follows what is ticked, is named for screen readers, and a shielded Apply asks instead of changing' {
-    $cardsOut -match 'shields: follows the ticks: True; only for what needs it: True; named with help: True; asks instead of changing: True; one-click, shortcuts and machine undo: True; none with admin rights: True; unnamed controls: 0'
+Test-Case 'Windows'' shield follows what is ticked, is named for screen readers, and a shielded Apply asks instead of changing - for the ticks on every page' {
+    $cardsOut -match 'shields: follows the ticks: True; only for what needs it: True; named with help: True; asks instead of changing: True; one-click, shortcuts and machine undo: True; none with admin rights: True; unnamed controls: 0; every page in one Apply: True'
 }
 Test-Case 'a window opened with admin rights shows the same tab, the real ticks and a note - and changes nothing' {
     $cardsOut -match 'relaunch view: tab: True; ticks, and only real ones: True; note: True; hostile values ignored: True; nothing changed: True'
@@ -2106,9 +2107,13 @@ Test-Case 'the window keeps its words down' {
     # The neutral app inventory varies with the machine, and elevated Windows exposes more entries.
     # Keep a separate generous ceiling for it while holding the fixed UI below the old 2,900-word
     # window and Privacy below its old 1,340 words.
-    $fixedTotal = $total - $counts['Apps']
-    $counts.Count -eq 9 -and $fixedTotal -lt 2200 -and $counts['Apps'] -lt 2500 -and
+    # Personalize (4.0) is a list from its catalog, one title per choice with the rest on hover: it has a
+    # ceiling of its own, as Apps does, so the fixed window keeps the budget it had.
+    $fixedTotal = $total - $counts['Apps'] - $counts['Personalize']
+    $good = $counts.Count -eq 10 -and $fixedTotal -lt 2200 -and $counts['Apps'] -lt 2500 -and $counts['Personalize'] -lt 800 -and
         $counts['Privacy'] -lt 1250 -and $counts['Home'] -lt 200 -and $counts['Settings'] -lt 230
+    if (-not $good) { Write-Host ('        words: {0} (fixed {1})' -f (($counts.Keys | Sort-Object | ForEach-Object { '{0}={1}' -f $_, $counts[$_] }) -join ', '), $fixedTotal) }
+    $good
 }
 
 Section 'What the PC is, and how fast it is going (2.0)'
@@ -2401,7 +2406,9 @@ Test-Case 'the newer accessibility features are switched on before the window''s
     $src -match 'Switch\.UseLegacyAccessibilityFeatures\.3' -and $src -match 'AutomationProperties\.LiveSetting="Polite"'
 }
 Test-Case 'all text is dark enough to read (WCAG AA, 4.5 to 1)' {
-    # Every colour the window uses for text on its cream background, and white on every severity badge.
+    # Every colour the window uses for text, as the palette draws it in the light, on both light surfaces
+    # (the window and the cards), and white on every severity badge. Colours are names; the palette's
+    # Light column is what is actually drawn.
     function Get-Lum([string]$Hex) {
         $c = @(1, 3, 5 | ForEach-Object { [Convert]::ToInt32($Hex.Substring($_, 2), 16) / 255.0 } |
             ForEach-Object { if ($_ -le 0.03928) { $_ / 12.92 } else { [math]::Pow(($_ + 0.055) / 1.055, 2.4) } })
@@ -2409,11 +2416,20 @@ Test-Case 'all text is dark enough to read (WCAG AA, 4.5 to 1)' {
     }
     function Get-Contrast([string]$A, [string]$B) { $x = Get-Lum $A; $y = Get-Lum $B; ([math]::Max($x, $y) + 0.05) / ([math]::Min($x, $y) + 0.05) }
     $src = Get-Content (Join-Path $root 'Quietpane.ps1') -Raw
-    $onCream = @([regex]::Matches($src, "New-Text [^\r\n]*?'(#[0-9A-Fa-f]{6})'") | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne '#FFFDF8' } | Sort-Object -Unique)
-    $tooLight = @($onCream | Where-Object { (Get-Contrast $_ '#FAF6EC') -lt 4.5 })
-    $badges = @([regex]::Match($src, 'SevColours = \[ordered\]@\{([^}]+)\}').Groups[1].Value -split ';' | ForEach-Object { if ($_ -match "'(#[0-9A-Fa-f]{6})'") { $matches[1] } })
-    $weakBadges = @($badges | Where-Object { (Get-Contrast '#FFFDF8' $_) -lt 4.5 })
-    $onCream.Count -gt 3 -and $badges.Count -eq 5 -and $tooLight.Count -eq 0 -and $weakBadges.Count -eq 0
+    $light = @{}
+    foreach ($m in [regex]::Matches($src, "'([^']+)' = @\{ Light = '(#[0-9A-F]{6})'; Dark = '(#[0-9A-F]{6})' \}")) { $light[$m.Groups[1].Value.ToUpperInvariant()] = $m.Groups[2].Value }
+    $window = $light['#FAF6EC']; $card = $light['#FFFDF8']
+    $text = @([regex]::Matches($src, "New-Text [^\r\n]*?'(#[0-9A-Fa-f]{6})'") | ForEach-Object { $_.Groups[1].Value.ToUpperInvariant() } | Where-Object { $_ -ne '#FFFDF8' } | Sort-Object -Unique)
+    $tooLight = @(foreach ($c in $text) { foreach ($s in $window, $card) { if (-not $light[$c] -or (Get-Contrast $light[$c] $s) -lt 4.5) { '{0} on {1}' -f $c, $s } } })
+    $badges = @([regex]::Match($src, 'SevColours = \[ordered\]@\{([^}]+)\}').Groups[1].Value -split ';' | ForEach-Object { if ($_ -match "'(#[0-9A-Fa-f]{6})'") { $matches[1].ToUpperInvariant() } })
+    $weakBadges = @($badges | Where-Object { (Get-Contrast '#FFFFFF' $light[$_]) -lt 4.5 })
+    # The main button: its text on the accent, in both modes.
+    $accent = @(foreach ($t in 'Light', 'Dark') {
+        $p = @{}; foreach ($m in [regex]::Matches($src, "'(accent\.[a-z]+)'\s+= @\{ Light = '(#[0-9A-F]{6})'; Dark = '(#[0-9A-F]{6})' \}")) { $p[$m.Groups[1].Value] = $m.Groups[$(if ($t -eq 'Light') { 2 } else { 3 })].Value }
+        foreach ($f in 'accent.fill', 'accent.hover', 'accent.pressed') { if (-not $p[$f] -or -not $p['accent.text'] -or (Get-Contrast $p['accent.text'] $p[$f]) -lt 4.5) { "$t $f" } }
+    })
+    if ($tooLight.Count -or $weakBadges.Count -or $accent.Count) { Write-Host ('        weak: {0} | badges: {1} | accent: {2}' -f ($tooLight -join ', '), ($weakBadges -join ', '), ($accent -join ', ')) }
+    $window -and $card -and $text.Count -gt 3 -and $badges.Count -eq 5 -and $tooLight.Count -eq 0 -and $weakBadges.Count -eq 0 -and $accent.Count -eq 0
 }
 Test-Case 'in the dark as well: every text colour and every badge still reads (WCAG AA, 4.5 to 1)' {
     # The same text colours as above, turned into their dark partners, on both dark surfaces - the window
@@ -2440,6 +2456,20 @@ Test-Case 'in the dark as well: every text colour and every badge still reads (W
     $orphans = @($used | Where-Object { -not $dark.ContainsKey($_) })
     if ($weak.Count -or $weakBadges.Count -or $orphans.Count) { Write-Host ('        weak: {0} | badges: {1} | no dark partner: {2}' -f ($weak -join ', '), ($weakBadges -join ', '), ($orphans -join ', ')) }
     $window -and $card -and $all.Count -gt 5 -and $badges.Count -eq 5 -and $weak.Count -eq 0 -and $weakBadges.Count -eq 0 -and $orphans.Count -eq 0
+}
+Test-Case 'every page draws, in the light and in the dark, and every control has a name in both; the menu shows icons, and opens over the page without moving it (4.0)' {
+    # The pictures go where CI keeps them (QP_PAGES_OUT) so the look can be checked by eye; otherwise to Temp.
+    $keep = [bool]$env:QP_PAGES_OUT
+    $dir = if ($keep) { $env:QP_PAGES_OUT } else { Join-Path $env:TEMP ('qp-pages-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
+    $env:QP_PAGES = $dir
+    try { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File (Join-Path $root 'Quietpane.ps1') -SelfTest 2>&1 | Out-String }
+    finally { Remove-Item Env:\QP_PAGES -ErrorAction SilentlyContinue }
+    $pictures = @(Get-ChildItem -LiteralPath $dir -Filter '*.png' -ErrorAction SilentlyContinue)
+    if (-not $keep -and [IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
+    $good = $out -match 'pages: 20 of 20 drawn, unnamed controls: 0 ' -and $out -match 'full pages: 20 of 20 drawn' -and $pictures.Count -eq 44 -and
+        $out -match 'menu: Light: closed icons only, open every name, page moved False; Dark: closed icons only, open every name, page moved False'
+    if (-not $good) { Write-Host ('        ' + (($out -split "`n" | Select-Object -Last 6) -join ' | ')) }
+    $good
 }
 Test-Case 'the choice dialog closes with Esc and starts on the safest choice' {
     $src = Get-Content (Join-Path $root 'Quietpane.ps1') -Raw
@@ -2501,7 +2531,7 @@ Test-Case 'every privacy setting is classified by its own changes, and the count
         $p = Get-QpItemPolicy @(Get-QpActionOperations $i.Actions -Item $i.Id)
         $k = "$($p.Scope)/$($p.Privilege)"; if (-not $by[$k]) { $by[$k] = @() }; $by[$k] += $i.Id
     }
-    @($by['User/User']).Count -eq 10 -and @($by['Machine/Admin']).Count -eq 17 -and @($by['Mixed/Admin']).Count -eq 3 -and @($by['User/Admin']).Count -eq 2 -and
+    @($by['User/User']).Count -eq 11 -and @($by['Machine/Admin']).Count -eq 20 -and @($by['Mixed/Admin']).Count -eq 3 -and @($by['User/Admin']).Count -eq 2 -and
     ($by['User/Admin'] -contains 'app.office') -and ($by['User/Admin'] -contains 'priv.tailored') -and ($by['User/User'] -contains 'app.vscode') -and
     ($by['Mixed/Admin'] -contains 'ads.tips') -and ($by['Machine/Admin'] -contains 'tel.diagtrack')
 }
@@ -2806,7 +2836,8 @@ Test-Case 'unknown, missing, wrong-typed, duplicated or oddly spelled fields ref
     $p = New-UserPoint 'strict' @($goodReg); $j = [IO.File]::ReadAllText((Join-Path $p 'state.json')); [IO.File]::WriteAllText((Join-Path $p 'state.json'), ($j -replace '"SchemaVersion":\s*2', '"SchemaVersion": 2.0'))
     $ok += Test-PointRefused $p 'wrong type'
     $e = $goodReg.Clone(); $e.Remove('Kind'); $ok += Test-PointRefused (New-UserPoint 'strict' @($e)) 'missing Kind'
-    $ok += Test-PointRefused (New-UserPoint 'strict' @($goodReg) @{ SchemaVersion = 3 }) "form Quietpane doesn't read"
+    # 3 is a real form now (a point made for another account), so 4 is the one Quietpane doesn't know.
+    $ok += Test-PointRefused (New-UserPoint 'strict' @($goodReg) @{ SchemaVersion = 4 }) "form Quietpane doesn't read"
     $p = New-UserPoint 'strict' @($goodReg); $j = [IO.File]::ReadAllText((Join-Path $p 'state.json')); [IO.File]::WriteAllText((Join-Path $p 'state.json'), ($j -replace '"Name":\s*"strict"', '"Name": "strict", "Name": "other"'))
     $ok += Test-PointRefused $p 'same field twice'
     $p = New-UserPoint 'strict' @($goodReg); $j = [IO.File]::ReadAllText((Join-Path $p 'state.json')); [IO.File]::WriteAllText((Join-Path $p 'state.json'), ($j -replace '"Outcome"', '"outcome"'))
@@ -2857,7 +2888,7 @@ Test-Case 'file restores: only your own VS Code settings, with a backup inside t
         $ok += Test-PointRefused (New-UserPoint 'file' @(@{ Type = 'FileRestore'; Path = $bad; Backup = 'vscode-settings.json.bak' }))
     }
     $ok += Test-PointRefused (New-UserPoint 'file' @(@{ Type = 'FileRestore'; Path = $vs; Backup = '..\..\secret.txt' }))
-    $ok += Test-PointRefused (New-UserPoint 'file' @(@{ Type = 'FileRestore'; Path = $vs; Backup = 'missing.bak' })) 'backup is missing'
+    $ok += Test-PointRefused (New-UserPoint 'file' @(@{ Type = 'FileRestore'; Path = $vs; Backup = 'vscode-settings.json.bak' })) 'backup is missing'
     -not @($ok | Where-Object { -not $_ }).Count
 }
 Test-Case 'a point that holds something Quietpane didn''t put there, or is a link, is refused' {
@@ -3451,6 +3482,612 @@ Test-Case 'Docker cleanup never contains a broad prune-volumes command' {
     $src = Get-Content (Join-Path $root 'src\Quietpane.psm1') -Raw
     $src -notmatch 'docker system prune\s+--volumes' -and $src -match 'container rm' -and $src -match 'volume rm' -and $src -match 'image rm'
 }
+
+Section 'Changes for the Windows customisations: removals, versions, either/or, optional features (3.0)'
+# Everything below runs in this run's own registry area and stores. No optional Windows feature is ever
+# turned on or off: those checks use a name no Windows has, or stop at the refusal.
+$feKey = 'HKCU:\Software\QuietpaneTest\Custom'
+function Reset-CustomTestArea { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false); New-Item -Path $feKey -Force | Out-Null }
+function ConvertTo-TestEntry($Entry) { ConvertFrom-QpStrictJson -Text ($Entry | ConvertTo-Json -Compress) -MaxBytes 1MB }
+
+Test-Case 'a value is removed, recorded first, and Undo puts it back with its old type' {
+    Reset-CustomTestArea
+    Set-ItemProperty -Path $feKey -Name 'V' -Value 'keep %TEMP% as written' -Type ExpandString
+    $x = $null
+    try {
+        $x = & $mod { param($k)
+            Start-QpSession 'regdelete-test'
+            $p = $script:Session.Path
+            try {
+                $a = @{ Type = 'RegDelete'; Path = $k; Name = 'V' }
+                $first = Invoke-QpAction -Action $a
+                $again = Invoke-QpAction -Action $a
+                $applied = Test-QpActionApplied $a
+            } finally { Stop-QpSession }
+            [pscustomobject]@{ Path = $p; First = $first.Result; Again = $again.Result; Applied = $applied }
+        } $feKey
+        $gone = -not (Get-QpRegValue -Path $feKey -Name 'V').Exists
+        $r = @(Invoke-QpUndo -Path $x.Path)[-1]
+        $back = Get-QpRegValue -Path $feKey -Name 'V'
+        $x.First -eq 'Changed' -and $x.Again -eq 'Unchanged' -and $x.Applied -is [bool] -and $x.Applied -and $gone -and
+        $r.Failed -eq 0 -and $back.Exists -and $back.Kind -eq 'ExpandString' -and $back.Value -eq 'keep %TEMP% as written'
+    } finally {
+        if ($x -and $x.Path -and (Test-Path $x.Path)) { Remove-Item -LiteralPath $x.Path -Recurse -Force }   # the test's own restore point
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false)
+    }
+}
+Test-Case 'removing a value: Preview changes nothing, it is a registry change like any other, and a machine-wide one needs admin rights' {
+    Reset-CustomTestArea
+    Set-ItemProperty -Path $feKey -Name 'P' -Value 1 -Type DWord
+    try {
+        $pv = & $mod { param($k) Invoke-QpAction -Action @{ Type = 'RegDelete'; Path = $k; Name = 'P' } -Preview } $feKey
+        $still = (Get-QpRegValue -Path $feKey -Name 'P').Exists
+        $op = @(Get-QpActionOperations @(@{ Type = 'RegDelete'; Path = 'HKLM:\SOFTWARE\QuietpaneTest'; Name = 'X' }))[0]
+        $pol = Get-QpOperationPolicy $op
+        # Refused by the batch check, before the value is even looked at - so nothing real is ever at risk here.
+        Use-QpAs $false $tokenSid
+        try { $s = @(& $mod { Invoke-QpCatalogItems -Catalog @(@{ Id = 't.hklm'; Title = 'Machine'; Actions = @(@{ Type = 'RegDelete'; Path = 'HKLM:\SOFTWARE\QuietpaneTest'; Name = 'X' }) }) -Ids 't.hklm' })[-1] } finally { Reset-QpAs }
+        $null -eq $pv -and $still -and $op.Kind -eq 'Reg' -and $pol.Scope -eq 'Machine' -and $pol.Privilege -eq 'Admin' -and
+        $s.QpSummary -and $s.Refused -ge 1 -and $s.Changed -eq 0
+    } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+}
+Test-Case 'a value a catalog removes is one Undo may put back; a value no catalog names still is not' {
+    $dir = Join-Path $env:TEMP ('qp-cat-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][IO.Directory]::CreateDirectory($dir)
+    try {
+        [IO.File]::WriteAllText((Join-Path $dir 'privacy.psd1'), "@{ Items = @( @{ Id = 't.del'; Title = 'Remove it'; Actions = @( @{ Type = 'RegDelete'; Path = 'HKCU:\Software\Microsoft\QuietpaneDeleteTest'; Name = 'Gone' } ) } ) }")
+        [IO.File]::Copy((Join-Path $root 'src\catalog\vendors.psd1'), (Join-Path $dir 'vendors.psd1'))
+        [IO.File]::Copy((Join-Path $root 'src\catalog\customize.psd1'), (Join-Path $dir 'customize.psd1'))
+        $x = & $mod { param($d)
+            $wasRoot = $script:CatalogRoot; $wasCache = $script:CatalogCache
+            try {
+                $script:CatalogRoot = $d; $script:CatalogCache = @{}; $script:AllowedRegCache = $null
+                [pscustomobject]@{
+                    Named = Test-QpAllowedUndoTarget 'Reg' 'HKCU:\Software\Microsoft\QuietpaneDeleteTest' 'Gone'
+                    Other = Test-QpAllowedUndoTarget 'Reg' 'HKCU:\Software\Microsoft\QuietpaneDeleteTest' 'NotNamed'
+                }
+            } finally { $script:CatalogRoot = $wasRoot; $script:CatalogCache = $wasCache; $script:AllowedRegCache = $null }
+        } $dir
+    } finally { [IO.Directory]::Delete($dir, $true) }
+    $x.Named -and -not $x.Other
+}
+Test-Case 'two answers to one either/or question are refused before anything changes, with no restore point' {
+    Reset-CustomTestArea
+    $since = (Get-Date).AddSeconds(-1)
+    $cat = @(
+        @{ Id = 't.left'; Title = 'Left'; Choice = 'test.align'; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'Align'; Value = 0 }) }
+        @{ Id = 't.centre'; Title = 'Centre'; Choice = 'test.align'; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'Align'; Value = 1 }) }
+    )
+    try {
+        $s = @(& $mod { param($c) Invoke-QpCatalogItems -Catalog $c -Ids 't.left', 't.centre' } $cat)[-1]
+        $s.QpSummary -and $s.Refused -eq 1 -and $s.Changed -eq 0 -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists -and
+        @(Get-ChildItem (Get-TestRestoreRoot) -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since }).Count -eq 0
+    } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+}
+Test-Case 'one answer goes ahead, and Explorer is asked for only when something that needs it really changed' {
+    Reset-CustomTestArea
+    $cat = @(
+        @{ Id = 't.left'; Title = 'Left'; Choice = 'test.align'; RestartsExplorer = $true; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'Align'; Value = 0 }) }
+        @{ Id = 't.plain'; Title = 'Plain'; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'Plain'; Value = 1 }) }
+    )
+    $x = $null
+    try {
+        $x = & $mod { param($c)
+            Start-QpSession 'choice-test'
+            $p = $script:Session.Path
+            try {
+                $first = @(Invoke-QpCatalogItems -Catalog $c -Ids 't.left')[-1]
+                $again = @(Invoke-QpCatalogItems -Catalog $c -Ids 't.left')[-1]
+                $plain = @(Invoke-QpCatalogItems -Catalog $c -Ids 't.plain')[-1]
+            } finally { Stop-QpSession }
+            [pscustomobject]@{ Path = $p; First = $first; Again = $again; Plain = $plain }
+        } $cat
+        $x.First.Changed -eq 1 -and $x.First.ExplorerRestart -eq $true -and
+        $x.Again.Unchanged -eq 1 -and $x.Again.ExplorerRestart -eq $false -and
+        $x.Plain.Changed -eq 1 -and $x.Plain.ExplorerRestart -eq $false
+    } finally {
+        if ($x -and $x.Path -and (Test-Path $x.Path)) { Remove-Item -LiteralPath $x.Path -Recurse -Force }
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false)
+    }
+}
+Test-Case 'an item made for another version of Windows shows as not on this PC, and is never changed' {
+    Reset-CustomTestArea
+    $cat = @(
+        @{ Id = 't.future'; Title = 'Future'; MinBuild = 999999; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'F'; Value = 1 }) }
+        @{ Id = 't.past'; Title = 'Past'; MaxBuild = 1; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'F'; Value = 1 }) }
+        @{ Id = 't.now'; Title = 'Now'; MinBuild = 1; MaxBuild = 999999; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'N'; Value = 1 }) }
+    )
+    try {
+        $build = & $mod { Get-QpWindowsBuild }
+        $st = & $mod { param($c) Get-QpCatalogStatus $c } $cat
+        $s = @(& $mod { param($c) Invoke-QpCatalogItems -Catalog $c -Ids 't.future', 't.past' } $cat)[-1]
+        $edges = & $mod {
+            (-not (Test-QpItemOnThisBuild @{ MinBuild = 22000 } -Build 19045)) -and (Test-QpItemOnThisBuild @{ MinBuild = 22000 } -Build 22000) -and
+            (Test-QpItemOnThisBuild @{ MaxBuild = 22000 } -Build 22000) -and (-not (Test-QpItemOnThisBuild @{ MaxBuild = 22000 } -Build 22621)) -and
+            (Test-QpItemOnThisBuild @{ MinBuild = 22000 } -Build 0)
+        }
+        $build -gt 0 -and $st['t.future'] -eq 'NotApplicable' -and $st['t.past'] -eq 'NotApplicable' -and $st['t.now'] -eq 'NotApplied' -and
+        $s.Changed -eq 0 -and $s.Unchanged -eq 2 -and -not (Get-QpRegValue -Path $feKey -Name 'F').Exists -and $edges
+    } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+}
+Test-Case 'optional Windows features are the PC''s to change, need admin rights, and an odd name is refused outright' {
+    $op = @(Get-QpActionOperations @(@{ Type = 'WindowsFeature'; Name = 'Microsoft-Windows-Subsystem-Linux'; State = 'Enabled' }))[0]
+    $pol = Get-QpOperationPolicy $op
+    $odd = Get-QpOperationPolicy (New-QpOperation -Kind WindowsFeature -Target "x' OR Name LIKE '%")
+    $none = Test-QpActionApplied @{ Type = 'WindowsFeature'; Name = 'Quietpane-NoSuchFeature'; State = 'Enabled' }
+    $noState = & $mod { Invoke-QpAction -Action @{ Type = 'WindowsFeature'; Name = 'Quietpane-NoSuchFeature' } }
+    # A name no Windows has: even if the refusal ever broke, there would be nothing to turn on.
+    Use-QpAs $false $tokenSid
+    try { $s = @(& $mod { Invoke-QpCatalogItems -Catalog @(@{ Id = 't.feat'; Title = 'Feature'; Actions = @(@{ Type = 'WindowsFeature'; Name = 'Quietpane-NoSuchFeature'; State = 'Enabled' }) }) -Ids 't.feat' })[-1] } finally { Reset-QpAs }
+    $op.Kind -eq 'WindowsFeature' -and $pol.Scope -eq 'Machine' -and $pol.Privilege -eq 'Admin' -and $odd.Refused -and
+    $null -eq $none -and $noState.Result -eq 'Refused' -and $s.QpSummary -and $s.Refused -ge 1 -and $s.Changed -eq 0
+}
+Test-Case 'a restore point may turn back only the optional features a catalog changes, and only from the machine store' {
+    $fe = @{ Type = 'WindowsFeature'; Name = 'Quietpane-TestFeature'; WasEnabled = $false }
+    $unknown = Test-QpUndoEntry -Entry (ConvertTo-TestEntry $fe) -Scope Machine
+    & $mod { $script:TestFeatureNames = @('Quietpane-TestFeature') }
+    try {
+        $known = Test-QpUndoEntry -Entry (ConvertTo-TestEntry $fe) -Scope Machine
+        $odd = $fe.Clone(); $odd['Name'] = "Quietpane-TestFeature'"
+        $oddWhy = Test-QpUndoEntry -Entry (ConvertTo-TestEntry $odd) -Scope Machine
+        $extra = $fe.Clone(); $extra['Source'] = 'C:\Windows'
+        $extraWhy = Test-QpUndoEntry -Entry (ConvertTo-TestEntry $extra) -Scope Machine
+        $mine = Test-PointRefused (New-UserPoint 'feature' @($fe)) "doesn't belong among your own settings"
+    } finally { & $mod { $script:TestFeatureNames = @() } }
+    $unknown -match "doesn't change" -and $known -eq '' -and $oddWhy -match "doesn't change" -and $extraWhy -match "field Quietpane doesn't write" -and $mine
+}
+
+Section 'Personalize: the settings ported from Win11Debloat, and clearing Start (3.0)'
+$custom = @((Get-QpCatalog customize).Items)
+Test-Case 'every Personalize setting has a plain title, a short line and the full text, under its own heading' {
+    $prefix = @{ 'Taskbar' = 'tb.'; 'Start & Search' = 'start.'; 'File Explorer' = 'fe.'; 'Appearance' = 'look.'; 'Multitasking' = 'multi.'
+        'System' = 'sys.'; 'Gaming' = 'game.'; 'AI & Copilot' = 'ai.'; 'Windows Update' = 'wu.'; 'Optional features' = 'feat.' }
+    $kinds = 'Reg', 'RegDelete', 'Service', 'WindowsFeature', 'StartPins'
+    $ids = @($custom | ForEach-Object { $_.Id }) + @((Get-QpCatalog privacy).Items | ForEach-Object { $_.Id })
+    $bad = @($custom | Where-Object {
+        @("$($_.Title)" -split '\s+').Count -gt 9 -or @("$($_.Short)" -split '\s+').Count -gt 12 -or -not $_.Description -or
+        $_.Title -match '(?i)DiagTrack|group-policy|CEIP|registry|policy value' -or -not $prefix.ContainsKey($_.Group) -or
+        -not $_.Id.StartsWith($prefix[$_.Group]) -or @($_.Actions).Count -eq 0 -or @($_.Actions | Where-Object { $kinds -notcontains $_.Type }).Count -or
+        ($_.MinBuild -and $_.MaxBuild -and [int]$_.MinBuild -gt [int]$_.MaxBuild)
+    } | ForEach-Object { $_.Id })
+    $lonely = @($custom | Where-Object { $_.Choice } | Group-Object Choice | Where-Object Count -lt 2 | ForEach-Object Name)
+    $custom.Count -eq 76 -and $bad.Count -eq 0 -and $lonely.Count -eq 0 -and @($ids | Group-Object | Where-Object Count -gt 1).Count -eq 0
+}
+Test-Case 'no setting is offered twice: what one item changes, no other item changes, outside an either/or question' {
+    # Privacy, Personalize and the PC makers' tools together. Only the answers to one either/or question
+    # (where File Explorer opens, say) may set the same value. The one pair that predates Personalize -
+    # Intel's reporting service, in Privacy and under Intel's own tools - is left as it was.
+    $seen = @{}
+    $all = @(foreach ($i in (Get-QpCatalog privacy).Items) { [pscustomobject]@{ Item = $i; From = 'privacy' } }) +
+        @(foreach ($i in $custom) { [pscustomobject]@{ Item = $i; From = 'customize' } }) +
+        @(foreach ($v in (Get-QpCatalog vendors).Vendors) { foreach ($i in @($v.Items)) { [pscustomobject]@{ Item = $i; From = 'vendors' } } })
+    foreach ($x in $all) {
+        foreach ($a in @($x.Item.Actions)) {
+            $k = switch ($a.Type) { { $_ -in 'Reg', 'RegDelete' } { 'reg|' + $a.Path + '|' + $a.Name } 'Service' { 'svc|' + $a.Name } 'WindowsFeature' { 'feat|' + $a.Name } 'Task' { 'task|' + $a.Path + $a.Name } default { $null } }
+            if (-not $k) { continue }
+            $k = $k.ToLowerInvariant()
+            if (-not $seen[$k]) { $seen[$k] = @() }
+            $seen[$k] += [pscustomobject]@{ Id = $x.Item.Id; Choice = $x.Item.Choice; From = $x.From }
+        }
+    }
+    $twice = @(foreach ($k in $seen.Keys) {
+        $who = @($seen[$k] | Sort-Object Id -Unique)
+        if ($who.Count -lt 2) { continue }
+        $choices = @($who | ForEach-Object { [string]$_.Choice } | Sort-Object -Unique)
+        if ($choices.Count -eq 1 -and $choices[0]) { continue }
+        if (@($who | Where-Object { $_.From -eq 'customize' }).Count -eq 0 -and $k -eq 'svc|dptftcs') { continue }
+        $k + ' ' + (@($who | ForEach-Object Id) -join ',')
+    })
+    if ($twice.Count) { throw ('offered twice: ' + ($twice -join '; ')) }
+    $true
+}
+Test-Case 'Windows Update offers only the two agreed changes, unticked; nothing switches off updates, drivers or encryption' {
+    $wu = @($custom | Where-Object Group -eq 'Windows Update')
+    $names = @($custom + @((Get-QpCatalog privacy).Items) | ForEach-Object { $_.Actions } | ForEach-Object { [string]$_.Name })
+    $banned = 'ExcludeWUDriversInQualityUpdate', 'SearchOrderConfig', 'PreventDeviceEncryption', 'NoAutoUpdate', 'DisableWindowsUpdateAccess', 'wuauserv', 'UsoSvc', 'BITS', 'WaaSMedicSvc'
+    (@($wu | ForEach-Object Id) -join ',') -eq 'wu.notfirst,wu.norestart' -and @($wu | Where-Object Recommended).Count -eq 0 -and
+        ($wu | Where-Object Id -eq 'wu.norestart').Short -match '^Warning:' -and @($names | Where-Object { $banned -contains $_ }).Count -eq 0
+}
+Test-Case 'every Personalize change is one Quietpane may make, Undo may put back, and the status can tell' {
+    $allowed = & $mod { , (Get-QpAllowedRegTargets) }
+    $features = @(& $mod { Get-QpCatalogActions 'WindowsFeature' } | ForEach-Object { [string]$_.Name })
+    $refused = @(); $notUndoable = @()
+    foreach ($i in $custom) {
+        foreach ($op in @(Get-QpActionOperations $i.Actions -Item $i.Id)) { if ((Get-QpOperationPolicy $op).Refused) { $refused += $i.Id } }
+        foreach ($a in @($i.Actions)) {
+            if ($a.Type -in 'Reg', 'RegDelete' -and -not $allowed.Contains((ConvertTo-QpRegTarget $a.Path).Path + '|' + $a.Name)) { $notUndoable += $i.Id }
+            if ($a.Type -eq 'WindowsFeature' -and $features -cnotcontains $a.Name) { $notUndoable += $i.Id }
+        }
+    }
+    $status = Get-QpCustomizeStatus
+    $refused.Count -eq 0 -and $notUndoable.Count -eq 0 -and @($custom | Where-Object { -not $status.ContainsKey($_.Id) }).Count -eq 0 -and
+        @($status.Values | Where-Object { $_ -notin 'Applied', 'Partial', 'NotApplied', 'NotApplicable', 'NeedsAdmin' }).Count -eq 0
+}
+Test-Case 'clearing Start keeps your layout in the restore point, Undo puts it back, and the blank layout is the published one' {
+    # Against a layout file of the test's own in Temp: the real Start of this PC is never touched.
+    $dir = Join-Path $env:TEMP ('qp-pins-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][IO.Directory]::CreateDirectory($dir)
+    $file = Join-Path $dir 'start2.bin'
+    [IO.File]::WriteAllBytes($file, [byte[]](1, 2, 3, 4, 5))
+    $x = $null
+    try {
+        $x = & $mod { param($f)
+            $orig = ${function:Get-QpStartPinsPath}
+            $full = Get-QpCanonicalPath $f
+            Set-Item function:script:Get-QpStartPinsPath ([scriptblock]::Create("param([string]`$Sid) '$($full.Replace("'", "''"))'"))
+            try {
+                Start-QpSession 'pins-test'
+                $p = $script:Session.Path
+                try {
+                    $pv = Invoke-QpStartPinsAction -Preview
+                    $untouched = [IO.File]::ReadAllBytes($full).Length -eq 5
+                    $first = Invoke-QpStartPinsAction
+                    $again = Invoke-QpStartPinsAction
+                    $applied = Test-QpActionApplied @{ Type = 'StartPins' }
+                } finally { Stop-QpSession }
+                $kept = [IO.File]::Exists((Join-Path $p 'start2.bin.bak'))
+                $wrongBackup = Test-QpUndoEntry -Entry (ConvertFrom-QpStrictJson -Text (@{ Type = 'FileRestore'; Path = $full; Backup = 'vscode-settings.json.bak' } | ConvertTo-Json -Compress) -MaxBytes 1MB) -Scope 'User' -OwnerSid (Get-QpTokenSid)
+                $otherFile = Test-QpUndoEntry -Entry (ConvertFrom-QpStrictJson -Text (@{ Type = 'FileRestore'; Path = (Join-Path (Split-Path $full -Parent) 'other.bin'); Backup = 'start2.bin.bak' } | ConvertTo-Json -Compress) -MaxBytes 1MB) -Scope 'User' -OwnerSid (Get-QpTokenSid)
+                $undo = @(Invoke-QpUndo -Path $p)[-1]
+                [pscustomobject]@{
+                    Path = $p; Preview = $null -eq $pv; Untouched = $untouched; First = $first.Result; Again = $again.Result; Applied = $applied
+                    Kept = $kept; WrongBackup = [bool]$wrongBackup; OtherFile = [bool]$otherFile; UndoFailed = $undo.Failed
+                    Back = (@([IO.File]::ReadAllBytes($full)) -join ',') -eq '1,2,3,4,5'
+                    Published = (Get-FileHash -LiteralPath $script:StartPinsTemplate).Hash -eq '2378A237691508B6BFE78AAE3B8C54D626F230D00BFC888213868C02EC81EE65'
+                }
+            } finally { Set-Item function:script:Get-QpStartPinsPath $orig }
+        } $file
+        $x.Preview -and $x.Untouched -and $x.First -eq 'Changed' -and $x.Again -eq 'Unchanged' -and $x.Applied -is [bool] -and $x.Applied -and
+            $x.Kept -and $x.WrongBackup -and $x.OtherFile -and $x.UndoFailed -eq 0 -and $x.Back -and $x.Published
+    } finally {
+        if ($x -and $x.Path -and (Test-Path $x.Path)) { Remove-Item -LiteralPath $x.Path -Recurse -Force }   # the test's own restore point
+        [IO.Directory]::Delete($dir, $true)
+    }
+}
+
+Section 'Choices files and the command line (3.0)'
+$choiceDir = Join-Path $env:TEMP ('qp-choices-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+[void][IO.Directory]::CreateDirectory($choiceDir)
+function Read-TestChoices([string]$Name, [string]$Text) {
+    $f = Join-Path $choiceDir $Name
+    [IO.File]::WriteAllText($f, $Text)
+    Read-QpChoices -Path $f
+}
+Test-Case 'a choices file keeps only Quietpane''s own ids, and reads back exactly' {
+    $vendorId = [string]@(foreach ($v in (Get-QpCatalog vendors).Vendors) { foreach ($i in @($v.Items)) { $i.Id } })[0]
+    $f = Join-Path $choiceDir 'saved.json'
+    $ok = Save-QpChoices -Path $f -Choices ([ordered]@{ privacy = @('priv.feedback', 'no.such.setting', 'priv.feedback'); customize = @('fe.extensions'); vendors = @($vendorId); apps = @('store-app:x') })
+    $r = Read-QpChoices -Path $f
+    $text = [IO.File]::ReadAllText($f)
+    $ok -and $r.Ok -and $r.Count -eq 3 -and @($r.Unknown).Count -eq 0 -and
+        (@($r.Choices['privacy']) -join ',') -eq 'priv.feedback' -and (@($r.Choices['customize']) -join ',') -eq 'fe.extensions' -and
+        (@($r.Choices['vendors']) -join ',') -eq $vendorId -and $text -notmatch 'no\.such|store-app|apps'
+}
+Test-Case 'an id Quietpane doesn''t have is left out and named, never kept' {
+    $r = Read-TestChoices 'unknown.json' '{"Quietpane":"choices","Version":1,"Choices":{"privacy":["tel.diagtrack","run.calc"]}}'
+    $r.Ok -and $r.Count -eq 1 -and (@($r.Unknown) -join ',') -eq 'privacy/run.calc' -and (@($r.Choices['privacy']) -join ',') -eq 'tel.diagtrack'
+}
+Test-Case 'a file that isn''t exactly what Quietpane writes is refused whole' {
+    $bad = [ordered]@{
+        extra     = '{"Quietpane":"choices","Version":1,"Choices":{},"Run":"calc"}'
+        twice     = '{"Quietpane":"choices","Quietpane":"choices","Version":1,"Choices":{}}'
+        textver   = '{"Quietpane":"choices","Version":"1","Choices":{}}'
+        newer     = '{"Quietpane":"choices","Version":2,"Choices":{}}'
+        notours   = '{"Quietpane":"settings","Version":1,"Choices":{}}'
+        list      = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":"tel.diagtrack"}}'
+        number    = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":[1]}}'
+        nested    = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":[["tel.diagtrack"]]}}'
+        control   = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":["tel.diagtrack\n"]}}'
+        otherlist = '{"Quietpane":"choices","Version":1,"Choices":{"apps":["store-app:x"]}}'
+        broken    = '{"Quietpane":"choices",'
+        long      = '{"Quietpane":"choices","Version":1,"Choices":{"privacy":[' + ((@(1..501) | ForEach-Object { '"tel.diagtrack"' }) -join ',') + ']}}'
+        huge      = '{"Quietpane":"choices","Version":1,"Choices":{},"x":"' + ('a' * 300KB) + '"}'
+    }
+    $wrong = @(foreach ($k in $bad.Keys) { $r = Read-TestChoices "$k.json" $bad[$k]; if ($r.Ok -or $r.Count -ne 0 -or @($r.Choices.Keys).Count) { $k } })
+    $missing = Read-QpChoices -Path (Join-Path $choiceDir 'not-there.json')
+    $dotted = Read-QpChoices -Path ($choiceDir + '\..\' + (Split-Path $choiceDir -Leaf) + '\unknown.json')
+    if ($wrong.Count) { throw ('accepted: ' + ($wrong -join ', ')) }
+    -not $missing.Ok -and -not $dotted.Ok
+}
+Test-Case 'loading a choices file in the window only ticks boxes that are on screen, and changes nothing' {
+    $cardsOut -match 'choices: saved: True; read back: True; only what is on screen: True; the rest counted: True; a broken file ticks nothing: True; nothing changed: True'
+}
+
+# The command line, run in this process against made-up catalogs whose only targets are Quietpane's test keys.
+function Invoke-TestCommandLine([hashtable]$Arguments, [string]$Privacy, [string]$Customize) {
+    $dir = Join-Path $env:TEMP ('qp-cli-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][IO.Directory]::CreateDirectory($dir)
+    try {
+        [IO.File]::WriteAllText((Join-Path $dir 'privacy.psd1'), $Privacy)
+        [IO.File]::WriteAllText((Join-Path $dir 'customize.psd1'), $Customize)
+        [IO.File]::Copy((Join-Path $root 'src\catalog\vendors.psd1'), (Join-Path $dir 'vendors.psd1'))
+        & $mod { param($d, $a)
+            $wasRoot = $script:CatalogRoot; $wasCache = $script:CatalogCache
+            try {
+                $script:CatalogRoot = $d; $script:CatalogCache = @{}; $script:AllowedRegCache = $null
+                @(Invoke-QpCommandLine @a)[-1]
+            } finally { $script:CatalogRoot = $wasRoot; $script:CatalogCache = $wasCache; $script:AllowedRegCache = $null }
+        } $dir $Arguments
+    } finally { [IO.Directory]::Delete($dir, $true) }
+}
+$cliPrivacy = "@{ Items = @( @{ Id = 't.cli'; Title = 'Test'; Short = 'Test'; Description = 'Test'; Actions = @( @{ Type = 'Reg'; Path = '$feKey'; Name = 'Cli'; Value = 1 } ) }, @{ Id = 't.machine'; Title = 'Machine'; Short = 'Machine'; Description = 'Machine'; Actions = @( @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\QuietpaneTest'; Name = 'Cli'; Value = 1 } ) } ) }"
+$cliCustomize = "@{ Items = @( @{ Id = 't.left'; Title = 'Left'; Short = 'Left'; Description = 'Left'; Choice = 'test.align'; Actions = @( @{ Type = 'Reg'; Path = '$feKey'; Name = 'Align'; Value = 0 } ) }, @{ Id = 't.centre'; Title = 'Centre'; Short = 'Centre'; Description = 'Centre'; Choice = 'test.align'; Actions = @( @{ Type = 'Reg'; Path = '$feKey'; Name = 'Align'; Value = 1 } ) } ) }"
+Test-Case 'the command line makes what it is told in one restore point, and -Undo puts it all back' {
+    Reset-CustomTestArea
+    $since = (Get-Date).AddSeconds(-1)
+    Use-QpAs $false $tokenSid
+    try {
+        $pv = Invoke-TestCommandLine @{ Apply = 't.cli,t.left'; Preview = $true } $cliPrivacy $cliCustomize
+        $untouched = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists
+        $code = Invoke-TestCommandLine @{ Apply = ' t.cli , t.left ' } $cliPrivacy $cliCustomize
+        $made = (Get-QpRegValue -Path $feKey -Name 'Cli').Value -eq 1 -and (Get-QpRegValue -Path $feKey -Name 'Align').Value -eq 0
+        $points = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since })
+        $undo = Invoke-TestCommandLine @{ Undo = $true } $cliPrivacy $cliCustomize
+        $back = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
+    } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    $pv -eq 0 -and $untouched -and $code -eq 0 -and $made -and $points.Count -eq 1 -and $points[0].Name -match 'command-line' -and $undo -eq 0 -and $back
+}
+Test-Case 'Apply selected makes the ticks of several pages in one restore point, and one Undo puts it all back' {
+    Reset-CustomTestArea
+    $dir = Join-Path $env:TEMP ('qp-sel-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][IO.Directory]::CreateDirectory($dir)
+    Use-QpAs $false $tokenSid
+    try {
+        # The points made before this run, so only the new one is counted (an earlier test may have made one a second ago).
+        $older = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        [IO.File]::WriteAllText((Join-Path $dir 'privacy.psd1'), $cliPrivacy)
+        [IO.File]::WriteAllText((Join-Path $dir 'customize.psd1'), $cliCustomize)
+        [IO.File]::Copy((Join-Path $root 'src\catalog\vendors.psd1'), (Join-Path $dir 'vendors.psd1'))
+        $run = { param($d, $a)
+            $wasRoot = $script:CatalogRoot; $wasCache = $script:CatalogCache
+            try {
+                $script:CatalogRoot = $d; $script:CatalogCache = @{}; $script:AllowedRegCache = $null
+                @(Invoke-QpSelection @a)
+            } finally { $script:CatalogRoot = $wasRoot; $script:CatalogCache = $wasCache; $script:AllowedRegCache = $null }
+        }
+        $null = & $mod $run $dir @{ Privacy = @('t.cli'); Customize = @('t.left'); Devices = @(); Apps = $null; Preview = $true }
+        $untouched = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
+        $out = & $mod $run $dir @{ Privacy = @('t.cli'); Customize = @('t.left'); Devices = @(); Apps = $null }
+        $summary = @($out | Where-Object { $_ -and $_.PSObject.Properties['QpSummary'] })
+        $made = (Get-QpRegValue -Path $feKey -Name 'Cli').Value -eq 1 -and (Get-QpRegValue -Path $feKey -Name 'Align').Value -eq 0
+        $points = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $older -notcontains $_.Name })
+        if ($points.Count -eq 1) { Invoke-QpUndo -Path $points[0].FullName | Out-Null }
+        $back = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
+    } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false); [IO.Directory]::Delete($dir, $true) }
+    $ok = $untouched -and $made -and $summary.Count -eq 1 -and $summary[0].Changed -ge 2 -and $points.Count -eq 1 -and $points[0].Name -match 'apply' -and $back
+    if (-not $ok) { Write-Host ('        untouched {0}, made {1}, summaries {2}, points {3}, back {4}' -f $untouched, $made, $summary.Count, (@($points | ForEach-Object { $_.Name }) -join ','), $back) }
+    $ok
+}
+Test-Case 'the admin window takes Apply''s ticks from every page, and other requests only from their own tab' {
+    $pairs = @()
+    $pairs += ,@('privacy', 'tel.diagtrack')
+    $pairs += ,@('customize', 'fe.extensions')
+    $pairs += ,@('junk', 'x')
+    $packed = ConvertTo-QpTickList $pairs
+    $apply = Test-QpElevationArguments -ForUser $tokenSid -Tab 'customize' -Tick $packed -Pending 'apply'
+    $other = Test-QpElevationArguments -ForUser $tokenSid -Tab 'customize' -Tick $packed -Pending 'vendorremove'
+    (@($apply.Ticks | ForEach-Object { $_.List }) -join ',') -eq 'privacy,customize' -and $apply.Dropped -eq 1 -and
+    (@($other.Ticks | ForEach-Object { $_.List }) -join ',') -eq 'customize' -and $other.Dropped -eq 2
+}
+Test-Case 'without admin rights, a run that needs them changes nothing at all - the command line never asks for them' {
+    Reset-CustomTestArea
+    # The restore points there before, by name: the test just before this one made one a moment ago.
+    $before = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    Use-QpAs $false $tokenSid
+    try {
+        $code = Invoke-TestCommandLine @{ Apply = 't.cli,t.machine' } $cliPrivacy $cliCustomize
+        $mine = (Get-QpRegValue -Path $feKey -Name 'Cli').Exists
+    } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    $new = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Name })
+    $code -eq 1 -and -not $mine -and -not (Get-QpRegValue -Path 'HKLM:\SOFTWARE\QuietpaneTest' -Name 'Cli').Exists -and $new.Count -eq 0
+}
+Test-Case 'an id it doesn''t have, two answers to one question, or a bad file: nothing is done, and it says so' {
+    Reset-CustomTestArea
+    Use-QpAs $false $tokenSid
+    try {
+        $codes = @(
+            (Invoke-TestCommandLine @{ Apply = 't.cli,no.such.setting' } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Apply = 't.left,t.centre' } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Config = (Join-Path $choiceDir 'extra.json') } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Config = (Join-Path $choiceDir 'not-there.json') } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Apply = 't.cli'; Undo = $true } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ Apply = ' , ' } $cliPrivacy $cliCustomize),
+            (Invoke-TestCommandLine @{ } $cliPrivacy $cliCustomize)
+        )
+        $none = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
+    } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    (($codes | ForEach-Object { [string]$_ }) -join ',') -eq '2,2,2,2,2,2,2' -and $none
+}
+Test-Case 'Quietpane.ps1 runs -Apply without a window, says what it would do, and refuses the window''s own switches' {
+    $script = Join-Path $root 'Quietpane.ps1'
+    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Apply priv.feedback -Preview 2>&1 | Out-String
+    $pvCode = $LASTEXITCODE
+    if ($pvCode -eq 3) { return 'skip' }   # a real Quietpane is open on this PC
+    $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Apply no.such.setting 2>&1
+    $unknownCode = $LASTEXITCODE
+    $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Apply priv.feedback -Tab privacy 2>&1
+    $mixedCode = $LASTEXITCODE
+    $good = $pvCode -eq 0 -and $out -match 'Preview finished\. Nothing was changed\.' -and $unknownCode -eq 2 -and $mixedCode -eq 2
+    if (-not $good) { Write-Host ("        codes: preview {0}, unknown {1}, mixed {2}; preview said:`n{3}" -f $pvCode, $unknownCode, $mixedCode, (($out -split "`n" | Select-Object -Last 12) -join "`n")) }
+    $good
+}
+# Another account's settings, from an admin shell: a made-up list of profiles under Quietpane's test key,
+# and settings files of the tests' own, so no real account on this PC is ever touched.
+$acctRoot = Join-Path $env:TEMP ('qp-acct-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$acctList = 'HKCU:\Software\QuietpaneTest\ProfileList'
+$acctSid = 'S-1-5-21-1000-2000-3000-4242'
+function New-TestProfileList {
+    [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\ProfileList', $false)
+    if ([IO.Directory]::Exists($acctRoot)) { Remove-TestAccounts }
+    [void][IO.Directory]::CreateDirectory($acctRoot)
+    New-Item -Path "$acctList\$acctSid" -Force | Out-Null
+    Set-ItemProperty -Path $acctList -Name 'ProfilesDirectory' -Value $acctRoot
+    Set-ItemProperty -Path $acctList -Name 'Default' -Value (Join-Path $acctRoot 'Default')
+    Set-ItemProperty -Path "$acctList\$acctSid" -Name 'ProfileImagePath' -Value (Join-Path $acctRoot 'Alice')
+    & $mod { param($k) $script:ProfileListKey = $k } $acctList
+}
+function Remove-TestAccounts {
+    & $mod { $script:ProfileListKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' }
+    [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\ProfileList', $false)
+    if (-not [IO.Directory]::Exists($acctRoot)) { return }
+    foreach ($d in [IO.Directory]::GetDirectories($acctRoot)) { if ([IO.File]::GetAttributes($d) -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($d) } }
+    [IO.Directory]::Delete($acctRoot, $true)
+}
+function New-TestHive([string]$Folder) {
+    # A real, empty settings file of the tests' own, saved the way Windows saves one (needs admin rights).
+    [void][IO.Directory]::CreateDirectory($Folder)
+    $seed = 'Software\QuietpaneTest\HiveSeed'
+    [void][Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($seed)
+    try {
+        $out = & reg.exe save "HKCU\$seed" (Join-Path $Folder 'NTUSER.DAT') /y 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "reg save: $out" }
+    } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($seed, $false) }
+}
+function Read-TestHiveValue([string]$File, [string]$Key, [string]$Name) {
+    $out = & reg.exe load 'HKU\QuietpaneTestRead' $File 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "reg load: $out" }
+    try {
+        $k = [Microsoft.Win32.Registry]::Users.OpenSubKey("QuietpaneTestRead\$Key", $false)
+        if (-not $k) { return $null }
+        try { return $k.GetValue($Name, $null) } finally { $k.Close() }
+    } finally { [GC]::Collect(); [GC]::WaitForPendingFinalizers(); $null = & reg.exe unload 'HKU\QuietpaneTestRead' 2>&1 }
+}
+Test-Case 'another account: only a real profile in Windows'' own list - never a built-in account, this shell''s own, or a tampered path' {
+    New-TestProfileList
+    try {
+        [void][IO.Directory]::CreateDirectory((Join-Path $acctRoot 'Alice\Deeper'))
+        [void][IO.Directory]::CreateDirectory((Join-Path $acctRoot 'Empty'))
+        # Resolving only looks for the settings file; nothing here loads it.
+        foreach ($f in 'Alice\NTUSER.DAT', 'Alice\Deeper\NTUSER.DAT') { [IO.File]::WriteAllText((Join-Path $acctRoot $f), 'x') }
+        New-Item -ItemType Junction -Path (Join-Path $acctRoot 'Linked') -Target (Join-Path $acctRoot 'Alice') | Out-Null
+        $r = { param($a) & $mod { param($x) Resolve-QpAccountTarget $x } $a }
+        $good = & $r $acctSid
+        $names = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-21-1-2-3', "$acctSid ", "$acctSid;calc", 'default', 'DEFAULT', '..\Alice', '', $tokenSid, 'S-1-5-21-1000-2000-3000-9999')
+        $badNames = @(foreach ($n in $names) { if ((& $r $n).Ok) { "name '$n'" } })
+        $paths = [ordered]@{
+            outside = $env:WINDIR
+            dotted  = ($acctRoot + '\..\' + (Split-Path $acctRoot -Leaf) + '\Alice')
+            nested  = (Join-Path $acctRoot 'Alice\Deeper')
+            nofile  = (Join-Path $acctRoot 'Empty')
+            linked  = (Join-Path $acctRoot 'Linked')
+            missing = (Join-Path $acctRoot 'Nobody')
+        }
+        $badPaths = @(foreach ($k in $paths.Keys) {
+            Set-ItemProperty -Path "$acctList\$acctSid" -Name 'ProfileImagePath' -Value $paths[$k]
+            if ((& $r $acctSid).Ok) { "path $k" }
+        })
+    } finally { Remove-TestAccounts }
+    if ($badNames.Count -or $badPaths.Count) { throw ('accepted: ' + ((@($badNames) + @($badPaths)) -join ', ')) }
+    $good.Ok -and $good.Sid -eq $acctSid -and $good.Hive -eq (Join-Path $acctRoot 'Alice\NTUSER.DAT')
+}
+Test-Case 'while another account''s settings are open, only its own registry settings may change, and only with admin rights' {
+    $x = & $mod {
+        $wasAdmin = $script:IsAdmin
+        $script:AccountTarget = [pscustomobject]@{ Ok = $true; Account = 'Default' }
+        try {
+            $p = { param($k, $t) Get-QpOperationPolicy (New-QpOperation -Kind $k -Target $t) }
+            $script:IsAdmin = $true
+            $own = & $p 'Reg' 'HKCU:\Software\QuietpaneTest\Custom'
+            $refused = @(
+                (& $p 'Reg' 'HKLM:\SOFTWARE\QuietpaneTest'),
+                (& $p 'Reg' 'HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}'),
+                (& $p 'Service' 'DiagTrack'),
+                (& $p 'File' (Join-Path $env:LOCALAPPDATA 'Quietpane-test.txt')),
+                (& $p 'AppxUser' 'Microsoft.BingNews'),
+                (& $p 'WindowsFeature' 'Microsoft-Windows-Subsystem-Linux')
+            )
+            $script:IsAdmin = $false
+            $noAdmin = & $p 'Reg' 'HKCU:\Software\QuietpaneTest\Custom'
+            [pscustomobject]@{ Own = $own; Refused = $refused; NoAdmin = $noAdmin }
+        } finally { $script:AccountTarget = $null; $script:IsAdmin = $wasAdmin }
+    }
+    $x.Own.CanRunNow -and $x.Own.Privilege -eq 'Admin' -and @($x.Refused).Count -eq 6 -and @($x.Refused | Where-Object { -not $_.Refused }).Count -eq 0 -and
+        -not $x.NoAdmin.CanRunNow -and $x.NoAdmin.Code -eq 'admin'
+}
+Test-Case 'for another account the command line needs an admin shell and that account''s own settings only - otherwise nothing is done' {
+    New-TestProfileList
+    Reset-CustomTestArea
+    $vendorId = [string]@(foreach ($v in (Get-QpCatalog vendors).Vendors) { foreach ($i in @($v.Items)) { $i.Id } })[0]
+    try {
+        [void][IO.Directory]::CreateDirectory((Join-Path $acctRoot 'Alice'))
+        [IO.File]::WriteAllText((Join-Path $acctRoot 'Alice\NTUSER.DAT'), 'x')
+        Use-QpAs $false $tokenSid
+        try { $noAdmin = Invoke-TestCommandLine @{ Apply = 't.cli'; ForAccount = $acctSid } $cliPrivacy $cliCustomize } finally { Reset-QpAs }
+        Use-QpAs $true $tokenSid
+        try {
+            $codes = @(
+                (Invoke-TestCommandLine @{ Apply = 't.cli,t.machine'; ForAccount = $acctSid } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Apply = "t.cli,$vendorId"; ForAccount = $acctSid } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Apply = 't.cli'; ForAccount = $acctSid; NewUsers = $true } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Apply = 't.cli'; ForAccount = 'S-1-5-18' } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Apply = 't.cli'; ForAccount = $tokenSid } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Undo = $true; NewUsers = $true } $cliPrivacy $cliCustomize)
+            )
+        } finally { Reset-QpAs }
+        $none = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path 'HKLM:\SOFTWARE\QuietpaneTest' -Name 'Cli').Exists -and
+            -not @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -like 'Quietpane-*' }).Count
+    } finally { Remove-TestAccounts; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    $noAdmin -eq 2 -and (($codes | ForEach-Object { [string]$_ }) -join ',') -eq '2,2,2,2,2,2' -and $none
+}
+Test-Case 'for another account and for new accounts: their own settings file changes, never this shell''s, and -Undo puts it back (admin)' {
+    if (-not $script:IsAdminRun) { return 'skip' }
+    New-TestProfileList
+    Reset-CustomTestArea
+    $results = @()
+    try {
+        foreach ($who in @(@{ Folder = 'Alice'; Args = @{ ForAccount = $acctSid }; Account = $acctSid }, @{ Folder = 'Default'; Args = @{ NewUsers = $true }; Account = 'Default' })) {
+            New-TestHive (Join-Path $acctRoot $who.Folder)
+            $hive = Join-Path $acctRoot "$($who.Folder)\NTUSER.DAT"
+            # The points there before, by name: the pass before this one made one a moment ago.
+            $before = @(Get-ChildItem (Get-QpMachineStorePath 'points') -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+            $a = @{ Apply = 't.cli,t.left' } + $who.Args
+            Use-QpAs $true $tokenSid
+            try {
+                $code = Invoke-TestCommandLine $a $cliPrivacy $cliCustomize
+                $mine = (Get-QpRegValue -Path $feKey -Name 'Cli').Exists
+                $made = (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Cli') -eq 1 -and (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Align') -eq 0
+                $point = @(Get-ChildItem (Get-QpMachineStorePath 'points') -Directory | Where-Object { $before -notcontains $_.Name -and $_.Name -match 'command-line' })[0]
+                $state = if ($point) { ConvertFrom-QpStrictJson -Text ([IO.File]::ReadAllText((Join-Path $point.FullName 'state.json'))) } else { $null }
+                $undo = Invoke-TestCommandLine @{ Undo = $true } $cliPrivacy $cliCustomize
+                $back = $null -eq (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Cli') -and $null -eq (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Align')
+            } finally { Reset-QpAs }
+            $loaded = @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -like 'Quietpane-*' }).Count
+            $ok = ($code -eq 0 -and -not $mine -and $made -and $state -and $state['SchemaVersion'] -eq 3 -and $state['ForAccount'] -ceq $who.Account -and
+                $undo -eq 0 -and $back -and $loaded -eq 0)
+            if (-not $ok) {
+                Write-Host ("      {0}: code {1}, this shell's {2}, made {3}, point '{4}', schema {5}, account {6}, undo {7}, back {8}, still loaded {9}" -f
+                    $who.Folder, $code, $mine, $made, $(if ($point) { $point.Name }), $(if ($state) { $state['SchemaVersion'] }), $(if ($state) { $state['ForAccount'] }), $undo, $back, $loaded)
+            }
+            $results += $ok
+        }
+    } finally { Remove-TestAccounts; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    ($results -join ',') -eq 'True,True'
+}
+Test-Case 'a restore point for another account is refused if it names its account wrongly, or holds anything but that account''s own settings (admin)' {
+    if (-not $script:IsAdminRun) { return 'skip' }
+    $hklm = @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'AllowTelemetry'; Existed = $false; Kind = $null; OldValue = $null }
+    $classes = @{ Type = 'Reg'; Path = 'HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}'; Name = 'System.IsPinnedToNameSpaceTree'; Existed = $false; Kind = $null; OldValue = $null }
+    $svc = @{ Type = 'Service'; Name = 'DiagTrack'; StartType = 'Automatic'; WasRunning = $true }
+    $cases = [ordered]@{
+        good    = @(@{ SchemaVersion = 3; ForAccount = 'Default' }, @($goodReg), $true)
+        system  = @(@{ SchemaVersion = 3; ForAccount = 'S-1-5-18' }, @($goodReg), $false)
+        owner   = @(@{ SchemaVersion = 3; ForAccount = (Get-QpTokenSid) }, @($goodReg), $false)
+        machine = @(@{ SchemaVersion = 3; ForAccount = 'Default' }, @($hklm), $false)
+        classes = @(@{ SchemaVersion = 3; ForAccount = 'Default' }, @($classes), $false)
+        service = @(@{ SchemaVersion = 3; ForAccount = 'Default' }, @($svc), $false)
+        nofield = @(@{ SchemaVersion = 3 }, @($goodReg), $false)
+        v2field = @(@{ SchemaVersion = 2; ForAccount = 'Default' }, @($goodReg), $false)
+    }
+    $wrong = @(foreach ($k in $cases.Keys) {
+        $c = $cases[$k]
+        $p = New-TestRestorePoint -Name "acct-$k" -Entries $c[1] -Change $c[0]
+        try { $r = Read-QpRestorePoint -Path $p } finally { [IO.Directory]::Delete($p, $true) }
+        if ([bool]$r.Ok -ne $c[2] -or ($r.Ok -and $r.ForAccount -cne 'Default')) { "$k ($($r.Reason))" }
+    })
+    if ($wrong.Count) { throw ('wrong: ' + ($wrong -join ', ')) }
+    $true
+}
+[IO.Directory]::Delete($choiceDir, $true)
 
 Section 'The tests themselves leave your real Quietpane folders alone'
 Test-Case 'every store this run used was its own, under %TEMP%' {

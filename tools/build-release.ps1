@@ -32,13 +32,16 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'release\Safety scan only.cmd') 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'release\HOW TO USE.txt') -Destination $stage
 
 # App files folder: the program, its own start files and its documents
-foreach ($f in 'Start Quietpane.cmd', 'Safety scan only.cmd', 'Quietpane.ps1', 'README.md', 'TRUST.md', 'PRIVACY.md', 'TERMS.md', 'SECURITY.md', 'LICENSE') {
+foreach ($f in 'Start Quietpane.cmd', 'Safety scan only.cmd', 'Quietpane.ps1', 'README.md', 'TRUST.md', 'PRIVACY.md', 'TERMS.md', 'SECURITY.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md') {
     Copy-Item -LiteralPath (Join-Path $repo $f) -Destination $app
 }
 foreach ($d in 'src', 'assets', 'docs') {
     Copy-Item -LiteralPath (Join-Path $repo $d) -Destination $app -Recurse
 }
 Get-ChildItem -Path $app -Recurse -Filter '*.png' | Where-Object { $_.Name -like 'screenshot*' } | ForEach-Object { Remove-Item -LiteralPath $_.FullName }
+# The README's pictures are for the GitHub page, not the download.
+$pictures = Join-Path $app 'docs\images'
+if (Test-Path -LiteralPath $pictures) { Remove-Item -LiteralPath $pictures -Recurse -Force }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $zip = Join-Path $OutDir 'Quietpane.zip'
