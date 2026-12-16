@@ -2457,7 +2457,7 @@ Test-Case 'in the dark as well: every text colour and every badge still reads (W
     if ($weak.Count -or $weakBadges.Count -or $orphans.Count) { Write-Host ('        weak: {0} | badges: {1} | no dark partner: {2}' -f ($weak -join ', '), ($weakBadges -join ', '), ($orphans -join ', ')) }
     $window -and $card -and $all.Count -gt 5 -and $badges.Count -eq 5 -and $weak.Count -eq 0 -and $weakBadges.Count -eq 0 -and $orphans.Count -eq 0
 }
-Test-Case 'every page draws, in the light and in the dark, and every control has a name in both (4.0)' {
+Test-Case 'every page draws, in the light and in the dark, and every control has a name in both; the menu shows icons, and opens over the page without moving it (4.0)' {
     # The pictures go where CI keeps them (QP_PAGES_OUT) so the look can be checked by eye; otherwise to Temp.
     $keep = [bool]$env:QP_PAGES_OUT
     $dir = if ($keep) { $env:QP_PAGES_OUT } else { Join-Path $env:TEMP ('qp-pages-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
@@ -2466,7 +2466,8 @@ Test-Case 'every page draws, in the light and in the dark, and every control has
     finally { Remove-Item Env:\QP_PAGES -ErrorAction SilentlyContinue }
     $pictures = @(Get-ChildItem -LiteralPath $dir -Filter '*.png' -ErrorAction SilentlyContinue)
     if (-not $keep -and [IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
-    $good = $out -match 'pages: 20 of 20 drawn, unnamed controls: 0 ' -and $pictures.Count -eq 20
+    $good = $out -match 'pages: 20 of 20 drawn, unnamed controls: 0 ' -and $pictures.Count -eq 24 -and
+        $out -match 'menu: Light: closed icons only, open every name, page moved False; Dark: closed icons only, open every name, page moved False'
     if (-not $good) { Write-Host ('        ' + (($out -split "`n" | Select-Object -Last 6) -join ' | ')) }
     $good
 }

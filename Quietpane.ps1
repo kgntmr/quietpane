@@ -534,7 +534,8 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
       </Style.Triggers>
     </Style>
 
-    <!-- The pages down the left, as in Windows Settings. Up and Down move between them. -->
+    <!-- The pages down the left: icons only, and their names slide out over the page while you point at
+         them or move into them with the keyboard (Set-NavOpen). Up and Down move between them. -->
     <Style TargetType="TabControl">
       <Setter Property="TabStripPlacement" Value="Left"/>
       <Setter Property="Template">
@@ -542,13 +543,16 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
           <ControlTemplate TargetType="TabControl">
             <Grid KeyboardNavigation.TabNavigation="Local">
               <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="64"/>
                 <ColumnDefinition Width="*"/>
               </Grid.ColumnDefinitions>
-              <StackPanel x:Name="HeaderPanel" IsItemsHost="True" Margin="8,4,8,8" KeyboardNavigation.TabIndex="1" KeyboardNavigation.DirectionalNavigation="Cycle"/>
               <Border Grid.Column="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
                       CornerRadius="8,0,0,0" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.DirectionalNavigation="Contained" KeyboardNavigation.TabIndex="2">
                 <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+              </Border>
+              <Border x:Name="NavPane" Grid.ColumnSpan="2" HorizontalAlignment="Left" Panel.ZIndex="1" Background="{DynamicResource Qp_FAF6EC}"
+                      BorderBrush="{DynamicResource Qp_E6DFCC}" BorderThickness="0" CornerRadius="0,8,8,0" KeyboardNavigation.TabIndex="1">
+                <StackPanel x:Name="HeaderPanel" IsItemsHost="True" Margin="8,4,8,8" KeyboardNavigation.DirectionalNavigation="Cycle"/>
               </Border>
             </Grid>
           </ControlTemplate>
@@ -688,7 +692,6 @@ try {
     if ($work.Height -gt 200 -and $window.Height -gt ($work.Height - 40)) { $window.Height = [math]::Max(480, $work.Height - 40) }
 } catch { }
 
-$window.Add_SizeChanged({ Update-TabIcons $window.ActualWidth })
 
 # Started at sign-in: wait on the taskbar without taking the focus, and do nothing until clicked.
 if ($Minimized -and -not $SelfTest) { $window.WindowState = 'Minimized'; $window.ShowActivated = $false }
@@ -795,14 +798,47 @@ $script:IconFont = New-Object System.Windows.Media.FontFamily('Segoe Fluent Icon
 $script:TabIconBlocks = New-Object System.Collections.ArrayList
 $script:TabWordBlocks = New-Object System.Collections.ArrayList
 $script:TabPanels = @{}
-# On a narrow window the pane down the left keeps only its icons, as Windows Settings does, so the page
-# keeps its room. A page's name then shows when you point at its icon; screen readers always have it.
-function Update-TabIcons([double]$Width) {
-    $compact = $Width -lt 960
-    $show = if ($compact) { 'Collapsed' } else { 'Visible' }
+# The pane down the left shows only its icons, so the page keeps its room at any width. Pointing at it,
+# or moving into it with the keyboard, slides the pages' names out over the page - the page itself never
+# moves - and moving away hides them again. Screen readers always have the names.
+$script:NavPane = $null
+$script:NavOpen = $false
+$script:NavShadow = New-Object System.Windows.Media.Effects.DropShadowEffect -Property @{ BlurRadius = 18; ShadowDepth = 0; Opacity = 0.22; Color = [System.Windows.Media.Colors]::Black }
+# A short wait before opening, so a pointer passing over on its way somewhere else doesn't flash it open.
+$script:NavTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:NavTimer.Interval = [TimeSpan]::FromMilliseconds(150)
+
+function Set-NavOpen([bool]$Open) {
+    $script:NavOpen = $Open
+    $show = if ($Open) { 'Visible' } else { 'Collapsed' }
     foreach ($w in $script:TabWordBlocks) { if ($w.Visibility -ne $show) { $w.Visibility = $show } }
-    foreach ($t in $ui.Tabs.Items) { $t.ToolTip = if ($compact) { [System.Windows.Automation.AutomationProperties]::GetName($t) } else { $null } }
+    $gap = if ($Open) { Get-Thick '0,1,12,0' } else { Get-Thick '0,1,0,0' }
+    foreach ($i in $script:TabIconBlocks) { $i.Margin = $gap }
+    if ($script:NavPane) {
+        $script:NavPane.BorderThickness = if ($Open) { Get-Thick '0,0,1,0' } else { Get-Thick '0' }
+        $script:NavPane.Effect = if ($Open) { $script:NavShadow } else { $null }
+    }
 }
+
+function Initialize-NavPane {
+    [void]$ui.Tabs.ApplyTemplate()
+    $script:NavPane = $ui.Tabs.Template.FindName('NavPane', $ui.Tabs)
+    if (-not $script:NavPane) { return }
+    $script:NavTimer.Add_Tick({ $script:NavTimer.Stop(); if ($script:NavPane.IsMouseOver) { Set-NavOpen $true } })
+    $script:NavPane.Add_MouseEnter({ $script:NavTimer.Start() })
+    $script:NavPane.Add_MouseLeave({ $script:NavTimer.Stop(); Set-NavOpen $false })
+    # Open for the keyboard only: a click on a page also moves the focus here, and that mustn't keep it open.
+    $script:NavPane.Add_IsKeyboardFocusWithinChanged({
+        param($s, $e)
+        if ($e.NewValue) {
+            if ([System.Windows.Input.InputManager]::Current.MostRecentInputDevice -is [System.Windows.Input.KeyboardDevice]) { Set-NavOpen $true }
+        } elseif (-not $script:NavPane.IsMouseOver) { Set-NavOpen $false }
+    })
+    Set-NavOpen $false
+}
+
+# Kept for the self-tests and snapshots, which lay the window out at a given width: the pane looks the same at any.
+function Update-TabIcons([double]$Width) { Set-NavOpen $script:NavOpen }
 
 function New-TabPage {
     param([string]$Header, [string]$Key, [string]$Intro)
@@ -816,13 +852,14 @@ function New-TabPage {
         $icon.FontFamily = $script:IconFont
         $icon.FontSize = 16
         $icon.VerticalAlignment = 'Center'
-        $icon.Margin = Get-Thick '0,1,12,0'
+        $icon.Margin = if ($script:NavOpen) { Get-Thick '0,1,12,0' } else { Get-Thick '0,1,0,0' }
         [void]$head.Children.Add($icon)
         [void]$script:TabIconBlocks.Add($icon)
     }
     $word = New-Object System.Windows.Controls.TextBlock
     $word.Text = $Header
     $word.VerticalAlignment = 'Center'
+    if (-not $script:NavOpen) { $word.Visibility = 'Collapsed' }
     [void]$head.Children.Add($word)
     [void]$script:TabWordBlocks.Add($word)
     $tab.Header = $head
@@ -842,6 +879,8 @@ function New-TabPage {
     $script:TabPanels[$Key] = $sp
     return $sp
 }
+
+Initialize-NavPane
 
 function New-GroupHeader([string]$Text) { New-Text $Text 16 'SemiBold' '#0F1B1C' '0,18,0,0' 'Segoe UI Variable Display, Segoe UI' }
 
@@ -6266,7 +6305,7 @@ if ($SelfTest) {
         # state (read-only, as the snapshot does), and every control checked for a name in both.
         Update-FromState (& $script:ReadState)
         [void][IO.Directory]::CreateDirectory($env:QP_PAGES)
-        $drawn = 0; $unnamed = @()
+        $drawn = 0; $unnamed = @(); $menu = @()
         foreach ($t in 'Light', 'Dark') {
             Set-Theme $t
             for ($i = 0; $i -lt $ui.Tabs.Items.Count; $i++) {
@@ -6277,9 +6316,23 @@ if ($SelfTest) {
                 if ((Get-Item -LiteralPath $file).Length -gt 1000) { $drawn++ }
             }
             $unnamed += @(Get-UnnamedControls | ForEach-Object { "$t/$_" })
+            # The menu, closed and then open: open, it shows every name over the page, and the page stays put.
+            $ui.Tabs.SelectedIndex = 0
+            $page = $ui.Tabs.Template.FindName('PART_SelectedContentHost', $ui.Tabs)
+            Set-NavOpen $false
+            Save-WindowPicture (Join-Path $env:QP_PAGES ('{0}-menu-closed.png' -f $t.ToLowerInvariant()))
+            $x0 = $page.TranslatePoint([System.Windows.Point]::new(0, 0), $window.Content).X; $w0 = $script:NavPane.ActualWidth
+            Set-NavOpen $true
+            Save-WindowPicture (Join-Path $env:QP_PAGES ('{0}-menu-open.png' -f $t.ToLowerInvariant()))
+            $x1 = $page.TranslatePoint([System.Windows.Point]::new(0, 0), $window.Content).X; $w1 = $script:NavPane.ActualWidth
+            $names = @($script:TabWordBlocks | Where-Object { $_.Visibility -eq 'Visible' }).Count
+            Set-NavOpen $false
+            $menu += ('{0}: closed {1}, open {2}, page moved {3}' -f $t, $(if ($w0 -le 64) { 'icons only' } else { "$w0 wide" }),
+                $(if ($w1 -gt $w0 -and $names -eq $ui.Tabs.Items.Count) { 'every name' } else { "$names names" }), ([math]::Abs($x1 - $x0) -ge 0.5))
         }
         Set-Theme 'Light'
         'pages: {0} of {1} drawn, unnamed controls: {2} {3}' -f $drawn, (2 * $ui.Tabs.Items.Count), $unnamed.Count, ($unnamed -join ',')
+        'menu: ' + ($menu -join '; ')
         return
     }
     # A PC with nothing on it at all: every part of the window has to cope with empty lists and with
