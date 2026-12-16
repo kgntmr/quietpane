@@ -3835,6 +3835,176 @@ Test-Case 'Quietpane.ps1 runs -Apply without a window, says what it would do, an
     $mixedCode = $LASTEXITCODE
     $pvCode -eq 0 -and $out -match 'Preview finished\. Nothing was changed\.' -and $unknownCode -eq 2 -and $mixedCode -eq 2
 }
+# Another account's settings, from an admin shell: a made-up list of profiles under Quietpane's test key,
+# and settings files of the tests' own, so no real account on this PC is ever touched.
+$acctRoot = Join-Path $env:TEMP ('qp-acct-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$acctList = 'HKCU:\Software\QuietpaneTest\ProfileList'
+$acctSid = 'S-1-5-21-1000-2000-3000-4242'
+function New-TestProfileList {
+    [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\ProfileList', $false)
+    if ([IO.Directory]::Exists($acctRoot)) { Remove-TestAccounts }
+    [void][IO.Directory]::CreateDirectory($acctRoot)
+    New-Item -Path "$acctList\$acctSid" -Force | Out-Null
+    Set-ItemProperty -Path $acctList -Name 'ProfilesDirectory' -Value $acctRoot
+    Set-ItemProperty -Path $acctList -Name 'Default' -Value (Join-Path $acctRoot 'Default')
+    Set-ItemProperty -Path "$acctList\$acctSid" -Name 'ProfileImagePath' -Value (Join-Path $acctRoot 'Alice')
+    & $mod { param($k) $script:ProfileListKey = $k } $acctList
+}
+function Remove-TestAccounts {
+    & $mod { $script:ProfileListKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' }
+    [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\ProfileList', $false)
+    if (-not [IO.Directory]::Exists($acctRoot)) { return }
+    foreach ($d in [IO.Directory]::GetDirectories($acctRoot)) { if ([IO.File]::GetAttributes($d) -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($d) } }
+    [IO.Directory]::Delete($acctRoot, $true)
+}
+function New-TestHive([string]$Folder) {
+    # A real, empty settings file of the tests' own, saved the way Windows saves one (needs admin rights).
+    [void][IO.Directory]::CreateDirectory($Folder)
+    $seed = 'Software\QuietpaneTest\HiveSeed'
+    [void][Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($seed)
+    try {
+        $out = & reg.exe save "HKCU\$seed" (Join-Path $Folder 'NTUSER.DAT') /y 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "reg save: $out" }
+    } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($seed, $false) }
+}
+function Read-TestHiveValue([string]$File, [string]$Key, [string]$Name) {
+    $out = & reg.exe load 'HKU\QuietpaneTestRead' $File 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "reg load: $out" }
+    try {
+        $k = [Microsoft.Win32.Registry]::Users.OpenSubKey("QuietpaneTestRead\$Key", $false)
+        if (-not $k) { return $null }
+        try { return $k.GetValue($Name, $null) } finally { $k.Close() }
+    } finally { [GC]::Collect(); [GC]::WaitForPendingFinalizers(); $null = & reg.exe unload 'HKU\QuietpaneTestRead' 2>&1 }
+}
+Test-Case 'another account: only a real profile in Windows'' own list - never a built-in account, this shell''s own, or a tampered path' {
+    New-TestProfileList
+    try {
+        [void][IO.Directory]::CreateDirectory((Join-Path $acctRoot 'Alice\Deeper'))
+        [void][IO.Directory]::CreateDirectory((Join-Path $acctRoot 'Empty'))
+        # Resolving only looks for the settings file; nothing here loads it.
+        foreach ($f in 'Alice\NTUSER.DAT', 'Alice\Deeper\NTUSER.DAT') { [IO.File]::WriteAllText((Join-Path $acctRoot $f), 'x') }
+        New-Item -ItemType Junction -Path (Join-Path $acctRoot 'Linked') -Target (Join-Path $acctRoot 'Alice') | Out-Null
+        $r = { param($a) & $mod { param($x) Resolve-QpAccountTarget $x } $a }
+        $good = & $r $acctSid
+        $names = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-21-1-2-3', "$acctSid ", "$acctSid;calc", 'default', 'DEFAULT', '..\Alice', '', $tokenSid, 'S-1-5-21-1000-2000-3000-9999')
+        $badNames = @(foreach ($n in $names) { if ((& $r $n).Ok) { "name '$n'" } })
+        $paths = [ordered]@{
+            outside = $env:WINDIR
+            dotted  = ($acctRoot + '\..\' + (Split-Path $acctRoot -Leaf) + '\Alice')
+            nested  = (Join-Path $acctRoot 'Alice\Deeper')
+            nofile  = (Join-Path $acctRoot 'Empty')
+            linked  = (Join-Path $acctRoot 'Linked')
+            missing = (Join-Path $acctRoot 'Nobody')
+        }
+        $badPaths = @(foreach ($k in $paths.Keys) {
+            Set-ItemProperty -Path "$acctList\$acctSid" -Name 'ProfileImagePath' -Value $paths[$k]
+            if ((& $r $acctSid).Ok) { "path $k" }
+        })
+    } finally { Remove-TestAccounts }
+    if ($badNames.Count -or $badPaths.Count) { throw ('accepted: ' + ((@($badNames) + @($badPaths)) -join ', ')) }
+    $good.Ok -and $good.Sid -eq $acctSid -and $good.Hive -eq (Join-Path $acctRoot 'Alice\NTUSER.DAT')
+}
+Test-Case 'while another account''s settings are open, only its own registry settings may change, and only with admin rights' {
+    $x = & $mod {
+        $wasAdmin = $script:IsAdmin
+        $script:AccountTarget = [pscustomobject]@{ Ok = $true; Account = 'Default' }
+        try {
+            $p = { param($k, $t) Get-QpOperationPolicy (New-QpOperation -Kind $k -Target $t) }
+            $script:IsAdmin = $true
+            $own = & $p 'Reg' 'HKCU:\Software\QuietpaneTest\Custom'
+            $refused = @(
+                (& $p 'Reg' 'HKLM:\SOFTWARE\QuietpaneTest'),
+                (& $p 'Reg' 'HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}'),
+                (& $p 'Service' 'DiagTrack'),
+                (& $p 'File' (Join-Path $env:LOCALAPPDATA 'Quietpane-test.txt')),
+                (& $p 'AppxUser' 'Microsoft.BingNews'),
+                (& $p 'WindowsFeature' 'Microsoft-Windows-Subsystem-Linux')
+            )
+            $script:IsAdmin = $false
+            $noAdmin = & $p 'Reg' 'HKCU:\Software\QuietpaneTest\Custom'
+            [pscustomobject]@{ Own = $own; Refused = $refused; NoAdmin = $noAdmin }
+        } finally { $script:AccountTarget = $null; $script:IsAdmin = $wasAdmin }
+    }
+    $x.Own.CanRunNow -and $x.Own.Privilege -eq 'Admin' -and @($x.Refused).Count -eq 6 -and @($x.Refused | Where-Object { -not $_.Refused }).Count -eq 0 -and
+        -not $x.NoAdmin.CanRunNow -and $x.NoAdmin.Code -eq 'admin'
+}
+Test-Case 'for another account the command line needs an admin shell and that account''s own settings only - otherwise nothing is done' {
+    New-TestProfileList
+    Reset-CustomTestArea
+    $vendorId = [string]@(foreach ($v in (Get-QpCatalog vendors).Vendors) { foreach ($i in @($v.Items)) { $i.Id } })[0]
+    try {
+        [void][IO.Directory]::CreateDirectory((Join-Path $acctRoot 'Alice'))
+        [IO.File]::WriteAllText((Join-Path $acctRoot 'Alice\NTUSER.DAT'), 'x')
+        Use-QpAs $false $tokenSid
+        try { $noAdmin = Invoke-TestCommandLine @{ Apply = 't.cli'; ForAccount = $acctSid } $cliPrivacy $cliCustomize } finally { Reset-QpAs }
+        Use-QpAs $true $tokenSid
+        try {
+            $codes = @(
+                (Invoke-TestCommandLine @{ Apply = 't.cli,t.machine'; ForAccount = $acctSid } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Apply = "t.cli,$vendorId"; ForAccount = $acctSid } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Apply = 't.cli'; ForAccount = $acctSid; NewUsers = $true } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Apply = 't.cli'; ForAccount = 'S-1-5-18' } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Apply = 't.cli'; ForAccount = $tokenSid } $cliPrivacy $cliCustomize),
+                (Invoke-TestCommandLine @{ Undo = $true; NewUsers = $true } $cliPrivacy $cliCustomize)
+            )
+        } finally { Reset-QpAs }
+        $none = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path 'HKLM:\SOFTWARE\QuietpaneTest' -Name 'Cli').Exists -and
+            -not @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -like 'Quietpane-*' }).Count
+    } finally { Remove-TestAccounts; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    $noAdmin -eq 2 -and (($codes | ForEach-Object { [string]$_ }) -join ',') -eq '2,2,2,2,2,2' -and $none
+}
+Test-Case 'for another account and for new accounts: their own settings file changes, never this shell''s, and -Undo puts it back (admin)' {
+    if (-not $script:IsAdminRun) { return 'skip' }
+    New-TestProfileList
+    Reset-CustomTestArea
+    $results = @()
+    try {
+        foreach ($who in @(@{ Folder = 'Alice'; Args = @{ ForAccount = $acctSid }; Account = $acctSid }, @{ Folder = 'Default'; Args = @{ NewUsers = $true }; Account = 'Default' })) {
+            New-TestHive (Join-Path $acctRoot $who.Folder)
+            $hive = Join-Path $acctRoot "$($who.Folder)\NTUSER.DAT"
+            $since = (Get-Date).AddSeconds(-1)
+            $a = @{ Apply = 't.cli,t.left' } + $who.Args
+            Use-QpAs $true $tokenSid
+            try {
+                $code = Invoke-TestCommandLine $a $cliPrivacy $cliCustomize
+                $mine = (Get-QpRegValue -Path $feKey -Name 'Cli').Exists
+                $made = (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Cli') -eq 1 -and (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Align') -eq 0
+                $point = @(Get-ChildItem (Get-QpMachineStorePath 'points') -Directory | Where-Object { $_.CreationTime -ge $since -and $_.Name -match 'command-line' })[0]
+                $state = if ($point) { ConvertFrom-QpStrictJson -Text ([IO.File]::ReadAllText((Join-Path $point.FullName 'state.json'))) } else { $null }
+                $undo = Invoke-TestCommandLine @{ Undo = $true } $cliPrivacy $cliCustomize
+                $back = $null -eq (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Cli') -and $null -eq (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Align')
+            } finally { Reset-QpAs }
+            $loaded = @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -like 'Quietpane-*' }).Count
+            $results += ($code -eq 0 -and -not $mine -and $made -and $state -and $state['SchemaVersion'] -eq 3 -and $state['ForAccount'] -ceq $who.Account -and
+                $undo -eq 0 -and $back -and $loaded -eq 0)
+        }
+    } finally { Remove-TestAccounts; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+    ($results -join ',') -eq 'True,True'
+}
+Test-Case 'a restore point for another account is refused if it names its account wrongly, or holds anything but that account''s own settings (admin)' {
+    if (-not $script:IsAdminRun) { return 'skip' }
+    $hklm = @{ Type = 'Reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'AllowTelemetry'; Existed = $false; Kind = $null; OldValue = $null }
+    $classes = @{ Type = 'Reg'; Path = 'HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}'; Name = 'System.IsPinnedToNameSpaceTree'; Existed = $false; Kind = $null; OldValue = $null }
+    $svc = @{ Type = 'Service'; Name = 'DiagTrack'; StartType = 'Automatic'; WasRunning = $true }
+    $cases = [ordered]@{
+        good    = @(@{ SchemaVersion = 3; ForAccount = 'Default' }, @($goodReg), $true)
+        system  = @(@{ SchemaVersion = 3; ForAccount = 'S-1-5-18' }, @($goodReg), $false)
+        owner   = @(@{ SchemaVersion = 3; ForAccount = (Get-QpTokenSid) }, @($goodReg), $false)
+        machine = @(@{ SchemaVersion = 3; ForAccount = 'Default' }, @($hklm), $false)
+        classes = @(@{ SchemaVersion = 3; ForAccount = 'Default' }, @($classes), $false)
+        service = @(@{ SchemaVersion = 3; ForAccount = 'Default' }, @($svc), $false)
+        nofield = @(@{ SchemaVersion = 3 }, @($goodReg), $false)
+        v2field = @(@{ SchemaVersion = 2; ForAccount = 'Default' }, @($goodReg), $false)
+    }
+    $wrong = @(foreach ($k in $cases.Keys) {
+        $c = $cases[$k]
+        $p = New-TestRestorePoint -Name "acct-$k" -Entries $c[1] -Change $c[0]
+        try { $r = Read-QpRestorePoint -Path $p } finally { [IO.Directory]::Delete($p, $true) }
+        if ([bool]$r.Ok -ne $c[2] -or ($r.Ok -and $r.ForAccount -cne 'Default')) { "$k ($($r.Reason))" }
+    })
+    if ($wrong.Count) { throw ('wrong: ' + ($wrong -join ', ')) }
+    $true
+}
 [IO.Directory]::Delete($choiceDir, $true)
 
 Section 'The tests themselves leave your real Quietpane folders alone'

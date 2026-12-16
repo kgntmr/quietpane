@@ -28,6 +28,9 @@
         .\Quietpane.ps1 -Config choices.json     make the choices in a file saved from Settings
         .\Quietpane.ps1 -Undo                    undo the newest restore point this shell may undo
         Add -Preview to any of them to see what would happen without changing anything.
+        From an admin shell, add -ForAccount <SID> to make -Apply or -Config choices for another account
+        on this PC, or -NewUsers for the Default profile new accounts are copied from (Sysprep). Only an
+        account's own settings are made that way; -Undo then finds the account in its restore point.
         Exit codes: 0 done, 1 some of it not done, 2 nothing done, 3 Quietpane is already open.
 
     Privacy: this app collects nothing and makes no network connections. See PRIVACY.md.
@@ -51,6 +54,8 @@ param(
     [string]$Config = '',
     [switch]$Undo,
     [switch]$Preview,
+    [string]$ForAccount = '',
+    [switch]$NewUsers,
     # Opened with administrator rights by Quietpane itself. All of these are untrusted: they are checked
     # by Test-QpElevationArguments, and they can only ever change what the window shows.
     [switch]$Elevated,
@@ -76,7 +81,7 @@ Import-Module $modulePath -Force
 if ($SelfTest) { Use-QpSelfTestStores }
 $info = Get-QpInfo
 # Asked to work without a window: -Apply, -Config, -Undo (or -Preview on its own, which is then refused).
-$script:CommandLine = [bool]($Apply -or $Config -or $Undo -or $Preview)
+$script:CommandLine = [bool]($Apply -or $Config -or $Undo -or $Preview -or $ForAccount -or $NewUsers)
 
 # Who this window works for. An ordinary window works for the account running it. A window opened with
 # administrator rights works for the account that asked for them - if that is said, and said properly;
@@ -159,7 +164,7 @@ if ($script:CommandLine) {
     }
     if (-not (Enter-QuietpaneMutex 0)) { Write-QpLog 'Quietpane is already open. Close it, then run this again. Nothing was changed.' 'ERROR'; exit 3 }
     $code = 1
-    try { $code = [int]@(Invoke-QpCommandLine -Apply $Apply -Config $Config -Undo:$Undo -Preview:$Preview)[-1] }
+    try { $code = [int]@(Invoke-QpCommandLine -Apply $Apply -Config $Config -Undo:$Undo -Preview:$Preview -ForAccount $ForAccount -NewUsers:$NewUsers)[-1] }
     catch { Write-QpLog "Stopped: $($_.Exception.Message)" 'ERROR' }
     finally { Exit-QuietpaneMutex }
     exit $code

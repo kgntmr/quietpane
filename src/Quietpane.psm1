@@ -351,7 +351,9 @@ function Get-QpRegValue {
         $sub = $matches[2].TrimEnd('\')
         $key = $null
         try {
-            $key = ([Microsoft.Win32.Registry]::$hive).OpenSubKey($sub, $false)
+            # While another account's settings are open (an admin shell's -ForAccount), HKCU is that account.
+            $base = if ($hive -eq 'CurrentUser' -and $script:AccountHive) { $script:AccountHive } else { [Microsoft.Win32.Registry]::$hive }
+            $key = $base.OpenSubKey($sub, $false)
             if (-not $key) { return @{ Exists = $false; Value = $null; Kind = $null } }
             $valueName = if ($Name -eq '(default)') { '' } else { $Name }
             $v = $key.GetValue($valueName, $script:RegMissing, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
@@ -927,11 +929,17 @@ function Get-QpOperationPolicy {
     foreach ($r in @($Op.Reads)) {
         if ($r -match '^(?i)HKCU:' -or ($r -match '^[A-Za-z]:\\' -and (Get-QpPathScope $r) -eq 'User')) { $scope = 'User' }
     }
+    # Another account's settings open (an admin shell's -ForAccount): only that account's own registry
+    # settings, and only with administrator rights. Everything else waits for a normal run.
+    if ($script:AccountTarget -and [string]$Op.Kind -ne 'Undo') {
+        if (-not (Test-QpAccountOperation $Op)) { return (& $refuse 'it is not one of an account''s own settings, so it is not made for another account') }
+        $scope = 'User'; $priv = 'Admin'
+    }
     $admin = Test-QpAdmin
     $can = $true; $why = ''; $code = ''
     if ($priv -eq 'Admin' -and -not $admin) { $can = $false; $why = 'it needs administrator rights'; $code = 'admin' }
     elseif ($priv -eq 'RuntimeCheck' -and -not $admin -and -not $runtimeOk) { $can = $false; $why = 'it needs administrator rights'; $code = 'admin' }
-    if ($can -and $scope -eq 'User' -and $admin -and -not (Test-QpSameUser)) { $can = $false; $why = 'it belongs to another account'; $code = 'account' }
+    if ($can -and $scope -eq 'User' -and $admin -and -not $script:AccountTarget -and -not (Test-QpSameUser)) { $can = $false; $why = 'it belongs to another account'; $code = 'account' }
     [pscustomobject]@{ Scope = $scope; Privilege = $priv; CanRunNow = $can; Refused = $false; Reason = $why; Code = $code }
 }
 
@@ -2870,6 +2878,10 @@ $script:UndoTopFields = [ordered]@{
     SchemaVersion = 'int'; Scope = 'string'; OwnerSid = 'string'; RequesterSid = 'string?'; Created = 'string'
     AppVersion = 'string'; Name = 'string'; Outcome = 'string'; Entries = 'array'
 }
+# A point made for another account (schema version 3) also says whose settings it holds.
+$script:UndoAccountTopFields = [ordered]@{}
+foreach ($k in $script:UndoTopFields.Keys) { $script:UndoAccountTopFields[$k] = $script:UndoTopFields[$k] }
+$script:UndoAccountTopFields['ForAccount'] = 'string'
 # The kinds a restore point of your own may hold. Whether each one really is yours to change is then
 # decided by its target (Test-QpUndoEntry): a browser policy, for instance, needs administrator rights.
 $script:UserUndoTypes = @('Reg', 'StartupApproved', 'ExtBlock', 'FileRestore', 'FileCreated', 'Recycled', 'Appx')
@@ -3010,7 +3022,10 @@ function ConvertFrom-QpUndoValue($Value, [string]$Kind) {
 }
 
 function Get-QpRegHive([string]$Hive) {
-    if ($Hive -eq 'HKCU') { return [Microsoft.Win32.Registry]::CurrentUser }
+    if ($Hive -eq 'HKCU') {
+        if ($script:AccountHive) { return $script:AccountHive }   # another account's settings, opened by an admin shell
+        return [Microsoft.Win32.Registry]::CurrentUser
+    }
     return [Microsoft.Win32.Registry]::LocalMachine
 }
 
@@ -3187,6 +3202,7 @@ function Start-QpSession {
     $script:Session = @{
         Name = $Name; Path = $path; Started = (Get-Date).ToString('o', [Globalization.CultureInfo]::InvariantCulture)
         Entries = New-Object System.Collections.ArrayList; Scope = $scope; OwnerSid = $a.TokenSid; RequesterSid = $a.RequesterSid; Failed = 0
+        ForAccount = $(if ($script:AccountTarget) { [string]$script:AccountTarget.Account } else { '' })
     }
     $script:LogFile = Join-Path $path 'log.txt'
     Write-QpLog "Restore point: $path" 'STEP'
@@ -3206,6 +3222,8 @@ function Save-QpSession {
         Outcome       = $(if ($s.Failed) { 'Partial' } else { 'Complete' })
         Entries       = @($s.Entries)
     }
+    # Made for another account (3.0): which one, so Undo opens that account's settings again first.
+    if ($s.ForAccount) { $data.SchemaVersion = 3; $data['ForAccount'] = $s.ForAccount }
     if (-not (Write-QpTextFile -Path (Join-Path $s.Path 'state.json') -Text ($data | ConvertTo-Json -Depth 6))) {
         Write-QpLog 'Could not save the restore point. Nothing more will be changed in this batch.' 'ERROR'
         throw 'The restore point could not be saved.'
@@ -3290,10 +3308,19 @@ function Read-QpRestorePoint {
     $text = Read-QpTextFile -Path $stateFile -MaxBytes 1MB
     if ($null -eq $text) { return (& $bad 'its state.json is missing, too large or behind a link') }
     try { $d = ConvertFrom-QpStrictJson -Text $text -MaxBytes 1MB } catch { return (& $bad "its state.json can't be read: $($_.Exception.Message)") }
-    $why = Test-QpJsonFields $d $script:UndoTopFields
+    $fields = $script:UndoTopFields
+    if ((Test-QpJsonShape $d 'object') -and $d.ContainsKey('SchemaVersion') -and (Test-QpJsonShape $d['SchemaVersion'] 'int') -and $d['SchemaVersion'] -eq 3) { $fields = $script:UndoAccountTopFields }
+    $why = Test-QpJsonFields $d $fields
     if ($why) { return (& $bad "its state.json: $why") }
-    if ($d.SchemaVersion -ne 2) { return (& $bad "it was written in a form Quietpane doesn't read (version $($d.SchemaVersion))") }
+    if ($d.SchemaVersion -ne 2 -and $d.SchemaVersion -ne 3) { return (& $bad "it was written in a form Quietpane doesn't read (version $($d.SchemaVersion))") }
     if ($d.Scope -cne $scope) { return (& $bad 'it says it belongs somewhere else') }
+    # Made for another account: kept in the machine store, naming a real account, holding only its own settings.
+    $forAccount = ''
+    if ($d.SchemaVersion -eq 3) {
+        if ($scope -ne 'Machine') { return (& $bad 'it says it belongs somewhere else') }
+        if (-not (Test-QpAccountName $d.ForAccount) -or $d.ForAccount -ceq $d.OwnerSid) { return (& $bad 'it names its account wrongly') }
+        $forAccount = [string]$d.ForAccount
+    }
     $sid = { param($v) ($v -is [string]) -and $v -match '\AS-1-[0-9-]{3,180}\z' -and $(try { [void](New-Object Security.Principal.SecurityIdentifier($v)); $true } catch { $false }) }
     if (-not (& $sid $d.OwnerSid)) { return (& $bad 'it has no proper owner') }
     if ($scope -eq 'User' -and $d.OwnerSid -ne (Get-QpTokenSid)) { return (& $bad "it belongs to $(Get-QpAccountName $d.OwnerSid)") }
@@ -3308,6 +3335,7 @@ function Read-QpRestorePoint {
     foreach ($e in $entries) {
         $why = Test-QpUndoEntry -Entry $e -Scope $scope -OwnerSid $d.OwnerSid
         if ($why) { return (& $bad $why) }
+        if ($forAccount -and -not ($e['Type'] -ceq 'Reg' -and (Test-QpAccountOperation @{ Kind = 'Reg'; Target = $e['Path'] }))) { return (& $bad "it holds a change that is not one of an account's own settings") }
         if ($e['Type'] -ceq 'FileRestore') { $backups += [string]$e['Backup'] }
     }
     foreach ($l in $leaves) { if ($script:PointFiles -notcontains $l -and $backups -notcontains $l) { return (& $bad "it holds a file Quietpane didn't put there ($l)") } }
@@ -3315,6 +3343,7 @@ function Read-QpRestorePoint {
     [pscustomobject]@{
         Ok = $true; Reason = ''; Path = $full; Scope = $scope; Name = [IO.Path]::GetFileName($full); Count = $entries.Count
         Entries = $entries; Undone = ($leaves -contains 'undone.txt'); OwnerSid = $d.OwnerSid; RequesterSid = $d.RequesterSid; Outcome = $d.Outcome
+        ForAccount = $forAccount
     }
 }
 
@@ -3512,31 +3541,43 @@ function Invoke-QpUndo {
         }
         $point = Read-QpRestorePoint -Path $Path
         if (-not $point.Ok) { return (& $refuse "That restore point can't be used, so nothing was undone: $($point.Reason).") }
-        $ops = @(New-QpOperation -Kind Undo -Target $point.Path -Store $point.Scope) + @(foreach ($e in $point.Entries) { ConvertTo-QpUndoOperation $e })
-        if (-not (Invoke-QpPreflight $ops)) { return [pscustomobject]@{ Restored = 0; Failed = 1; Readable = $true; Refused = $true; Reason = 'not allowed here' } }
-        $entries = @($point.Entries)
-        [array]::Reverse($entries)
-        Write-QpLog "Undoing $($entries.Count) change(s) from $leaf" 'STEP'
-        $script:UndoPointPath = $point.Path
-        $failed = 0; $done = 0
-        foreach ($e in $entries) {
-            try {
-                $r = Invoke-QpUndoEntry -Entry $e
-                if ($r.Result -in 'Changed', 'Unchanged') { $done++ } else { $failed++ }
-            } catch {
-                $failed++
-                [void](New-QpOutcome 'Failed' "$($e['Type']) $($e['Name'])$($e['Path'])" $_.Exception.Message)
-                Write-QpLog "Could not undo $($e['Type']) $($e['Name'])$($e['Path']): $($_.Exception.Message)" 'WARN'
+        # Made for another account: that account's settings are opened again first, and only they are put back.
+        $target = $null
+        if ($point.ForAccount) {
+            $target = Resolve-QpAccountTarget $point.ForAccount
+            if (-not $target.Ok) { return (& $refuse "That restore point is for an account Quietpane can't open now, so nothing was undone: $($target.Reason).") }
+            try { Mount-QpAccountHive $target } catch { return (& $refuse "That account's settings can't be opened, so nothing was undone: $($_.Exception.Message)") }
+            Write-QpLog "Putting back settings of $($target.Name)" 'STEP'
+        }
+        try {
+            $ops = @(New-QpOperation -Kind Undo -Target $point.Path -Store $point.Scope) + @(foreach ($e in $point.Entries) { ConvertTo-QpUndoOperation $e })
+            if (-not (Invoke-QpPreflight $ops)) { return [pscustomobject]@{ Restored = 0; Failed = 1; Readable = $true; Refused = $true; Reason = 'not allowed here' } }
+            $entries = @($point.Entries)
+            [array]::Reverse($entries)
+            Write-QpLog "Undoing $($entries.Count) change(s) from $leaf" 'STEP'
+            $script:UndoPointPath = $point.Path
+            $failed = 0; $done = 0
+            foreach ($e in $entries) {
+                try {
+                    $r = Invoke-QpUndoEntry -Entry $e
+                    if ($r.Result -in 'Changed', 'Unchanged') { $done++ } else { $failed++ }
+                } catch {
+                    $failed++
+                    [void](New-QpOutcome 'Failed' "$($e['Type']) $($e['Name'])$($e['Path'])" $_.Exception.Message)
+                    Write-QpLog "Could not undo $($e['Type']) $($e['Name'])$($e['Path']): $($_.Exception.Message)" 'WARN'
+                }
             }
+            $script:UndoPointPath = $null
+            if ($failed) {
+                Write-QpLog ("{0} of {1} change(s) could not be put back. The rest are back as they were. This restore point stays in the Undo list, so you can try again." -f $failed, $entries.Count) 'WARN'
+            } else {
+                [void](Write-QpTextFile -Path (Join-Path $point.Path 'undone.txt') -Text (Get-Date).ToString('s'))
+                Write-QpLog 'Undo finished. Restart the PC to make sure everything is back in effect.' 'OK'
+            }
+            return [pscustomobject]@{ Restored = $done; Failed = $failed; Readable = $true }
+        } finally {
+            if ($target) { [void](Dismount-QpAccountHive) }
         }
-        $script:UndoPointPath = $null
-        if ($failed) {
-            Write-QpLog ("{0} of {1} change(s) could not be put back. The rest are back as they were. This restore point stays in the Undo list, so you can try again." -f $failed, $entries.Count) 'WARN'
-        } else {
-            [void](Write-QpTextFile -Path (Join-Path $point.Path 'undone.txt') -Text (Get-Date).ToString('s'))
-            Write-QpLog 'Undo finished. Restart the PC to make sure everything is back in effect.' 'OK'
-        }
-        return [pscustomobject]@{ Restored = $done; Failed = $failed; Readable = $true }
     } finally { Exit-QpBatch }
 }
 
@@ -3625,8 +3666,17 @@ function Invoke-QpRegAction {
         if ($cur.Exists) { $old = ConvertTo-QpUndoValue $cur.Value $oldKind }
         $entry = @{ Type = 'Reg'; Path = (ConvertTo-QpRegTarget $Action.Path).Path; Name = [string]$Action.Name; Existed = [bool]$cur.Exists; Kind = $oldKind; OldValue = $old }
         Assert-QpUndoEntry $entry
-        if (-not (Test-Path -Path $Action.Path)) { New-Item -Path $Action.Path -Force -ErrorAction Stop | Out-Null }
-        Set-ItemProperty -Path $Action.Path -Name $Action.Name -Value $Action.Value -Type $kind -ErrorAction Stop
+        if ($script:AccountHive) {
+            # Another account's settings: written through the opened account (Get-QpRegHive), never this shell's HKCU.
+            $v = $Action.Value
+            if ($kind -eq 'DWord') { $n = [int64]$v; if ($n -gt [int]::MaxValue) { $n -= 4294967296 }; $v = [int]$n }
+            elseif ($kind -eq 'QWord') { $v = [int64]$v }
+            elseif ($kind -in 'String', 'ExpandString') { $v = [string]$v }
+            Set-QpRegistryValue -Path $entry.Path -Name $Action.Name -Value $v -Kind $kind
+        } else {
+            if (-not (Test-Path -Path $Action.Path)) { New-Item -Path $Action.Path -Force -ErrorAction Stop | Out-Null }
+            Set-ItemProperty -Path $Action.Path -Name $Action.Name -Value $Action.Value -Type $kind -ErrorAction Stop
+        }
     } catch {
         Write-QpLog "Could not set $label : $(Get-QpFailureReason $_.Exception)" 'ERROR'
         return (New-QpOutcome 'Failed' $label $_.Exception.Message)
@@ -9370,6 +9420,114 @@ function Read-QpChoices {
     [pscustomobject]@{ Ok = $true; Reason = ''; Choices = $choices; Unknown = @($unknown); Count = $count }
 }
 
+# ---- another account's settings, from an admin shell (3.0)
+#
+# An administrator can make choices for another account on this PC, or for the Default profile that new
+# accounts are copied from (Sysprep). Only an account's own registry settings are made that way - never a
+# change to the whole PC, a file, a task or an app - and never HKCU\Software\Classes, which Windows keeps
+# in a separate file for each account. While that account's settings are open, HKCU means that account
+# for every registry read and write the engine makes (Get-QpRegHive, Get-QpRegValue), and nothing else is
+# allowed (Get-QpOperationPolicy). The restore point says which account it was for, and Undo opens that
+# account's settings again before it puts anything back.
+$script:ProfileListKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
+$script:AccountHive = $null     # the account's settings, opened for writing
+$script:AccountTarget = $null   # whose they are (Resolve-QpAccountTarget)
+$script:AccountMount = ''       # the name Quietpane loaded them under, when it had to load them
+$script:RegExe = Join-Path $env:SystemRoot 'System32\reg.exe'
+
+function Test-QpAccountName([string]$Account) {
+    <# 'Default', or the SID of a local, domain or Microsoft Entra account - exactly. #>
+    if ($Account -ceq 'Default') { return $true }
+    if ($Account -cnotmatch '\AS-1-(5-21|12-1)(-\d{1,10}){4}\z') { return $false }
+    try { return ((New-Object Security.Principal.SecurityIdentifier($Account)).Value -ceq $Account) } catch { return $false }
+}
+
+function Test-QpAccountOperation($Op) {
+    <# Whether a change is one of an account's own registry settings, which is all that is made for another account. #>
+    if ([string]$Op.Kind -ne 'Reg') { return $false }
+    $t = ConvertTo-QpRegTarget $Op.Target
+    return [bool]($t -and $t.Hive -eq 'HKCU' -and $t.Key -notmatch '^(?i)Software\\Classes(\\|$)')
+}
+
+function Resolve-QpAccountTarget {
+    <#
+        Whose settings an admin shell was asked to change, checked against Windows' own list of profiles:
+        'Default' (what new accounts are copied from) or an account's SID - never this shell's own account,
+        never a built-in one. Its profile folder must be directly inside the folder Windows keeps profiles
+        in, spelled the way Windows spells it, with its settings file (NTUSER.DAT) there and no link on the
+        way. Ok is $false, with the reason, otherwise.
+    #>
+    param([string]$Account)
+    $no = { param($why) [pscustomobject]@{ Ok = $false; Reason = $why; Account = ''; Sid = ''; Folder = ''; Hive = ''; Name = '' } }
+    if (-not (Test-QpAccountName $Account)) { return (& $no 'that is not an account Quietpane changes settings for - give its SID, or use -NewUsers') }
+    if ($Account -ceq (Get-QpTokenSid)) { return (& $no 'that is this shell''s own account - leave -ForAccount out') }
+    $list = ConvertTo-QpRegTarget $script:ProfileListKey
+    $base = if ($list.Hive -eq 'HKLM') { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
+    $dir = ''; $profiles = ''
+    $pl = $null
+    try {
+        $pl = $base.OpenSubKey($list.Key, $false)
+        if (-not $pl) { return (& $no 'Windows does not list the profiles on this PC') }
+        $profiles = Get-QpCanonicalPath ([Environment]::ExpandEnvironmentVariables([string]$pl.GetValue('ProfilesDirectory', '')))
+        if ($Account -ceq 'Default') { $dir = [string]$pl.GetValue('Default', '') }
+        else {
+            $k = $pl.OpenSubKey($Account, $false)
+            if (-not $k) { return (& $no 'that account has no profile on this PC') }
+            try { $dir = [string]$k.GetValue('ProfileImagePath', '') } finally { $k.Close() }
+        }
+    } catch { return (& $no "Windows' list of profiles can't be read") } finally { if ($pl) { $pl.Close() } }
+    if (-not $profiles) { return (& $no 'Windows does not say where profiles are kept') }
+    $full = Get-QpCanonicalPath ([Environment]::ExpandEnvironmentVariables($dir))
+    if (-not $full -or [IO.Path]::GetDirectoryName($full) -ine $profiles.TrimEnd('\')) { return (& $no 'its profile folder is not where Windows keeps profiles') }
+    $hive = Join-Path $full 'NTUSER.DAT'
+    if (-not [IO.File]::Exists($hive)) { return (& $no 'its settings file (NTUSER.DAT) is not there') }
+    if (-not (Test-QpReparseFree $hive)) { return (& $no 'its settings file is reached through a link') }
+    $sid = if ($Account -ceq 'Default') { '' } else { $Account }
+    [pscustomobject]@{
+        Ok = $true; Reason = ''; Account = $Account; Sid = $sid; Folder = $full; Hive = $hive
+        Name = $(if ($sid) { Get-QpAccountName $sid } else { 'new accounts (the Default profile)' })
+    }
+}
+
+function Mount-QpAccountHive {
+    <#
+        Opens an account's settings for writing: where Windows already has them open (the account is
+        signed in), or by loading its settings file under a name of Quietpane's own. From then until
+        Dismount-QpAccountHive, HKCU means that account. Administrator rights only. Throws when it can't.
+    #>
+    param([Parameter(Mandatory)]$Target)
+    if (-not $Target.Ok) { throw $Target.Reason }
+    if ($script:AccountHive) { throw 'Another account''s settings are already open.' }
+    if (-not (Test-QpAdmin)) { throw 'Changing another account''s settings needs an admin shell.' }
+    if ($Target.Sid) {
+        $k = [Microsoft.Win32.Registry]::Users.OpenSubKey($Target.Sid, $true)
+        if ($k) { $script:AccountHive = $k; $script:AccountTarget = $Target; $script:AccountMount = ''; return }
+    }
+    $mount = 'Quietpane-' + [guid]::NewGuid().ToString('N')
+    $out = & $script:RegExe load "HKU\$mount" $Target.Hive 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Windows would not open that account's settings ($((($out | Out-String).Trim())))." }
+    $k = $null
+    try { $k = [Microsoft.Win32.Registry]::Users.OpenSubKey($mount, $true) } catch { $k = $null }
+    if (-not $k) { $null = & $script:RegExe unload "HKU\$mount" 2>&1; throw "Windows would not open that account's settings." }
+    $script:AccountHive = $k; $script:AccountTarget = $Target; $script:AccountMount = $mount
+}
+
+function Dismount-QpAccountHive {
+    <# HKCU means this shell's own account again; a settings file Quietpane loaded is let go. $false if Windows kept it open. #>
+    if ($script:AccountHive) { try { $script:AccountHive.Close() } catch { } }
+    $mount = $script:AccountMount
+    $script:AccountHive = $null; $script:AccountTarget = $null; $script:AccountMount = ''
+    if (-not $mount) { return $true }
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+    for ($i = 0; $i -lt 5; $i++) {
+        $null = & $script:RegExe unload "HKU\$mount" 2>&1
+        if ($LASTEXITCODE -eq 0) { return $true }
+        Start-Sleep -Milliseconds 400
+    }
+    Write-QpLog "Windows kept that account's settings file open (HKU\$mount). It is let go when the PC restarts." 'WARN'
+    return $false
+}
+
 function Invoke-QpCommandLine {
     <#
         Quietpane.ps1 -Apply / -Config / -Undo, run without a window. The ids are looked up in Quietpane's
@@ -9379,10 +9537,11 @@ function Invoke-QpCommandLine {
         Returns the exit code: 0 done; 1 some of it was not done or didn't work; 2 nothing was done,
         because what was asked for, or the file, can't be used.
     #>
-    param([string]$Apply = '', [string]$Config = '', [switch]$Undo, [switch]$Preview)
+    param([string]$Apply = '', [string]$Config = '', [switch]$Undo, [switch]$Preview, [string]$ForAccount = '', [switch]$NewUsers)
     if ((@(@($Apply, $Config) | Where-Object { $_ }).Count + [int][bool]$Undo) -ne 1) {
         Write-QpLog 'Give one of -Apply, -Config or -Undo. Nothing was changed.' 'ERROR'; return 2
     }
+    if ($Undo -and ($ForAccount -or $NewUsers)) { Write-QpLog '-Undo finds the account in its restore point: leave -ForAccount and -NewUsers out. Nothing was changed.' 'ERROR'; return 2 }
     if ($Undo) { return (Invoke-QpCommandLineUndo -Preview:$Preview) }
     $choices = [ordered]@{}
     if ($Config) {
@@ -9408,6 +9567,21 @@ function Invoke-QpCommandLine {
         foreach ($x in $clash) { Write-QpLog ("Only one of these can be chosen at a time: {0}." -f ($x.Ids -join ', ')) 'ERROR' }
         Write-QpLog 'Nothing was changed.' 'ERROR'; return 2
     }
+    # For another account, or for new accounts: an admin shell, and only that account's own settings.
+    $target = $null
+    if ($ForAccount -or $NewUsers) {
+        $stop = { param($why) Write-QpLog "$why Nothing was changed." 'ERROR'; 2 }
+        if ($ForAccount -and $NewUsers) { return (& $stop 'Give -ForAccount or -NewUsers, not both.') }
+        if ($v.Count) { return (& $stop 'Brand and hardware extras belong to the whole PC, not to one account: leave them out.') }
+        if (-not (Test-QpAdmin)) { return (& $stop 'Changing another account''s settings needs an admin shell.') }
+        $t = Resolve-QpAccountTarget $(if ($NewUsers) { 'Default' } else { $ForAccount })
+        if (-not $t.Ok) { return (& $stop "That account can't be used: $($t.Reason).") }
+        $notOwn = @(foreach ($i in $items) { if (@(Get-QpActionOperations $i.Actions -Item $i.Id | Where-Object { -not (Test-QpAccountOperation $_) }).Count) { $i.Id } })
+        if ($notOwn.Count) { return (& $stop ("These are not only an account's own settings, so make them with a normal run: {0}." -f ($notOwn -join ', '))) }
+        try { Mount-QpAccountHive $t } catch { return (& $stop "$($_.Exception.Message)") }
+        $target = $t
+        Write-QpLog "Making these for $($target.Name)." 'STEP'
+    }
     $top = Enter-QpBatch
     try {
         $own = $false
@@ -9429,11 +9603,15 @@ function Invoke-QpCommandLine {
         } finally { if ($own) { Stop-QpSession } }
         if ($Preview) { Write-QpLog 'Preview finished. Nothing was changed.' 'OK'; return 0 }
         $code = Write-QpCommandLineSummary
-        if (@($items | Where-Object { $_.RestartsExplorer }).Count -and (Get-QpOutcomeSummary).Changed) {
+        if ($target) { Write-QpLog "They take effect the next time $($target.Name) signs in." 'INFO' }
+        elseif (@($items | Where-Object { $_.RestartsExplorer }).Count -and (Get-QpOutcomeSummary).Changed) {
             Write-QpLog 'Some of this shows once Explorer starts again: sign out and back in, or restart the PC.' 'INFO'
         }
         return $code
-    } finally { Exit-QpBatch }
+    } finally {
+        Exit-QpBatch
+        if ($target) { [void](Dismount-QpAccountHive) }
+    }
 }
 
 function Write-QpCommandLineSummary {
