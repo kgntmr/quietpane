@@ -1371,10 +1371,17 @@ $btnHomeScan = New-Button 'Check for adware'
 $btnHomeScan.FontSize = 15
 $btnHomeScan.Padding = Get-Thick '22,14'
 $btnHomeScan.Margin = Get-Thick '0,0,12,8'
+# Only opens Personalize, so it changes nothing and stays usable while something runs.
+$btnHomeDebloat = New-Button 'Debloat your Windows'
+$btnHomeDebloat.FontSize = 15
+$btnHomeDebloat.Padding = Get-Thick '22,14'
+$btnHomeDebloat.Margin = Get-Thick '0,0,12,8'
 [void]$homeButtons.Children.Add($btnOneClick)
 [void]$homeButtons.Children.Add($btnHomeScan)
+[void]$homeButtons.Children.Add($btnHomeDebloat)
 [void]$homePanel.Children.Add($homeButtons)
 Set-MoreInfo $btnOneClick 'You''ll see every change before it happens. Settings can be undone, cleaned-up files go to your Recycle Bin, and removed apps can be reinstalled from the Microsoft Store.'
+Set-MoreInfo $btnHomeDebloat 'Opens Personalize: choose how the taskbar, Start, File Explorer and Copilot look and behave. Nothing changes until you press Apply.'
 Set-MoreInfo $btnHomeScan 'A good start, not a guarantee: no single tool can promise a PC is clean. If your PC still feels wrong, also run a full antivirus scan.'
 
 $script:ResultPanel = New-Object System.Windows.Controls.Border
@@ -5274,6 +5281,7 @@ $btnStopScan.Add_Click({
 $btnScan.Add_Click({ Start-SafetyScan $false })
 $btnScanDeep.Add_Click({ Start-SafetyScan $true })
 $btnHomeScan.Add_Click({ Select-Tab 'scan'; Start-SafetyScan $false })
+$btnHomeDebloat.Add_Click({ Select-Tab 'customize' })
 
 # ---- One click
 function Show-HomeResult($r) {
