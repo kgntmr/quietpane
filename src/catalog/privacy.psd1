@@ -455,7 +455,7 @@
         @{
             Id          = 'app.brave'
             Group       = 'Browsers & other software'
-            Title       = 'Brave: turn off its VPN, wallet, AI chat and rewards'
+            Title       = 'Brave: turn off VPN, wallet, AI chat and rewards'
             Short       = 'Browsing stays the same. Harmless if Brave isn''t installed.'
             Description = 'Hides Brave''s built-in extras: VPN, crypto wallet, Leo AI chat, Rewards, Talk and News. Browsing and ad blocking stay the same. Brave may show "Managed by your organization" - that only means a policy is set.'
             Recommended = $false

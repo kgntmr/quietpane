@@ -2857,7 +2857,7 @@ Test-Case 'file restores: only your own VS Code settings, with a backup inside t
         $ok += Test-PointRefused (New-UserPoint 'file' @(@{ Type = 'FileRestore'; Path = $bad; Backup = 'vscode-settings.json.bak' }))
     }
     $ok += Test-PointRefused (New-UserPoint 'file' @(@{ Type = 'FileRestore'; Path = $vs; Backup = '..\..\secret.txt' }))
-    $ok += Test-PointRefused (New-UserPoint 'file' @(@{ Type = 'FileRestore'; Path = $vs; Backup = 'missing.bak' })) 'backup is missing'
+    $ok += Test-PointRefused (New-UserPoint 'file' @(@{ Type = 'FileRestore'; Path = $vs; Backup = 'vscode-settings.json.bak' })) 'backup is missing'
     -not @($ok | Where-Object { -not $_ }).Count
 }
 Test-Case 'a point that holds something Quietpane didn''t put there, or is a link, is refused' {
