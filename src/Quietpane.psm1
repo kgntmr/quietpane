@@ -7431,6 +7431,7 @@ function Invoke-QpVendorUninstall {
 $script:StateParts = @(
     @{ Key = 'Startup'; What = 'what starts at sign-in'; Body = { param($v) @(Get-QpStartupItems) } },
     @{ Key = 'Privacy'; What = 'the privacy settings'; Body = { param($v) Get-QpPrivacyStatus } },
+    @{ Key = 'Customize'; What = 'the Personalize settings'; Body = { param($v) Get-QpCustomizeStatus } },
     @{ Key = 'Vendors'; What = 'the brand extras'; Body = { param($v) @(Get-QpVendorStatus) } },
     @{ Key = 'Apps'; What = 'the installed apps'; Body = { param($v) @(Get-QpBloatApps) } },
     @{ Key = 'InstalledApps'; What = 'the full installed app inventory'; Body = { param($v) @(Get-QpInstalledApplications) } },
@@ -7460,7 +7461,7 @@ function Read-QpStateParts {
         catch {
             [void]$failed.Add($part.Key)
             Write-QpLog "Could not read $($part.What) : $($_.Exception.Message)" 'WARN'
-            if ($part.Key -eq 'Privacy') { @{} } else { $null }
+            if ($part.Key -in 'Privacy', 'Customize') { @{} } else { $null }
         }
     }
     @{ Parts = $parts; Failed = @($failed) }
@@ -7501,7 +7502,7 @@ function Get-QpStateParallel {
         apps; scheduled tasks), so nothing is read twice. Read-only, like Get-QpState. Log lines come
         back group by group, problems in the same order as always.
     #>
-    $groups = @(@('Startup', 'Apps', 'InstalledApps', 'SignIn'), @('Privacy', 'Vendors'), @('Cleanup'), @('Devices', 'Addons', 'Restore'))
+    $groups = @(@('Startup', 'Apps', 'InstalledApps', 'SignIn'), @('Privacy', 'Customize', 'Vendors'), @('Cleanup'), @('Devices', 'Addons', 'Restore'))
     $modulePath = Join-Path $PSScriptRoot 'Quietpane.psm1'
     $sid = (Get-QpActor).RequesterSid
     # The same stores as the caller (a test run points them elsewhere). The machine store is checked again in
@@ -7537,7 +7538,7 @@ function Get-QpStateParallel {
                 foreach ($k in $j.Keys) {
                     $what = @($script:StateParts | Where-Object { $_.Key -eq $k })[0].What
                     Write-QpLog "Could not read $what : $why" 'WARN'
-                    [void]$failed.Add($k); $parts[$k] = $(if ($k -eq 'Privacy') { @{} } else { $null })
+                    [void]$failed.Add($k); $parts[$k] = $(if ($k -in 'Privacy', 'Customize') { @{} } else { $null })
                 }
                 continue
             }
@@ -7557,6 +7558,7 @@ function Get-QpOptionPolicies {
     param([Parameter(Mandatory)]$State)
     $map = @{}
     foreach ($i in (Get-QpCatalog privacy).Items) { $map["privacy|$($i.Id)"] = Get-QpItemPolicy @(Get-QpActionOperations $i.Actions -Item $i.Id) }
+    foreach ($i in (Get-QpCatalog customize).Items) { $map["customize|$($i.Id)"] = Get-QpItemPolicy @(Get-QpActionOperations $i.Actions -Item $i.Id) }
     foreach ($v in (Get-QpCatalog vendors).Vendors) {
         foreach ($i in @($v.Items)) { $map["vendors|$($i.Id)"] = Get-QpItemPolicy @(Get-QpActionOperations @($i.Actions | Where-Object { -not ($_.Name -and (Test-QpNeverTouch $_.Name)) }) -Item $i.Id) }
     }
@@ -9237,12 +9239,12 @@ $($script:ReportCss)
 # (letters, digits, '-' and '_'). None of it runs anything: the new window only shows what was asked for,
 # and nothing changes until the person presses the button again.
 
-$script:TabKeys = @('home', 'health', 'scan', 'privacy', 'vendors', 'apps', 'cleanup', 'undo', 'about')
+$script:TabKeys = @('home', 'health', 'scan', 'privacy', 'vendors', 'apps', 'customize', 'cleanup', 'undo', 'about')
 $script:PendingIds = @('apply', 'oneclick', 'undo', 'quarantine', 'shortcut', 'signin', 'putback', 'vendorremove', 'scan')
 # Which lists of tick boxes belong to which tab.
 $script:TickListsByTab = @{
     privacy = @('privacy', 'devices', 'extensions'); vendors = @('vendors', 'junk')
-    apps = @('startup', 'apps', 'deprovision'); cleanup = @('cleanup')
+    apps = @('startup', 'apps', 'deprovision'); customize = @('customize'); cleanup = @('cleanup')
 }
 # \A and \z, never ^ and $: in .NET, $ also matches just before a final newline, which would let
 # "apply" followed by a line break through.

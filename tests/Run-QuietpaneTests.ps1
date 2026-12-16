@@ -2045,8 +2045,8 @@ Test-Case 'the live tiles rank what matters, merge the busy list and never draw 
     $cardsOut -match 'live tiles: verdict worst first: True; held back named: True; memory word: True; drive heat: True; video memory folded in: True; 2 rows: A game 88% of the graphics card / Windows Explorer 6% of the processor; drive life: True; calm: True; nothing invented: True'
 }
 Test-Case 'Health keeps two columns when there is room, and puts the list underneath when there is not' {
-    # At the usual width and at the narrowest the window allows: nothing cut off, the tabs on one row.
-    $cardsOut -match 'health layout: 1100: side by side, fits True, tabs on one row True; 760: list underneath, fits True, tabs on one row True'
+    # At the usual width and at the narrowest the window allows: nothing cut off, the pages in one column down the left.
+    $cardsOut -match 'health layout: 1200: side by side, fits True, pages in one column True; 760: list underneath, fits True, pages in one column True'
 }
 Test-Case 'the Health list shows what the PC shares, and leaves out or says "not shared" for what it does not' {
     # Made-up PCs drawn into the real window: everything shared, nothing shared, offline, and Fahrenheit.
@@ -2106,9 +2106,13 @@ Test-Case 'the window keeps its words down' {
     # The neutral app inventory varies with the machine, and elevated Windows exposes more entries.
     # Keep a separate generous ceiling for it while holding the fixed UI below the old 2,900-word
     # window and Privacy below its old 1,340 words.
-    $fixedTotal = $total - $counts['Apps']
-    $counts.Count -eq 9 -and $fixedTotal -lt 2200 -and $counts['Apps'] -lt 2500 -and
+    # Personalize (4.0) is a list from its catalog, one title per choice with the rest on hover: it has a
+    # ceiling of its own, as Apps does, so the fixed window keeps the budget it had.
+    $fixedTotal = $total - $counts['Apps'] - $counts['Personalize']
+    $good = $counts.Count -eq 10 -and $fixedTotal -lt 2200 -and $counts['Apps'] -lt 2500 -and $counts['Personalize'] -lt 800 -and
         $counts['Privacy'] -lt 1250 -and $counts['Home'] -lt 200 -and $counts['Settings'] -lt 230
+    if (-not $good) { Write-Host ('        words: {0} (fixed {1})' -f (($counts.Keys | Sort-Object | ForEach-Object { '{0}={1}' -f $_, $counts[$_] }) -join ', '), $fixedTotal) }
+    $good
 }
 
 Section 'What the PC is, and how fast it is going (2.0)'
@@ -2401,7 +2405,9 @@ Test-Case 'the newer accessibility features are switched on before the window''s
     $src -match 'Switch\.UseLegacyAccessibilityFeatures\.3' -and $src -match 'AutomationProperties\.LiveSetting="Polite"'
 }
 Test-Case 'all text is dark enough to read (WCAG AA, 4.5 to 1)' {
-    # Every colour the window uses for text on its cream background, and white on every severity badge.
+    # Every colour the window uses for text, as the palette draws it in the light, on both light surfaces
+    # (the window and the cards), and white on every severity badge. Colours are names; the palette's
+    # Light column is what is actually drawn.
     function Get-Lum([string]$Hex) {
         $c = @(1, 3, 5 | ForEach-Object { [Convert]::ToInt32($Hex.Substring($_, 2), 16) / 255.0 } |
             ForEach-Object { if ($_ -le 0.03928) { $_ / 12.92 } else { [math]::Pow(($_ + 0.055) / 1.055, 2.4) } })
@@ -2409,11 +2415,20 @@ Test-Case 'all text is dark enough to read (WCAG AA, 4.5 to 1)' {
     }
     function Get-Contrast([string]$A, [string]$B) { $x = Get-Lum $A; $y = Get-Lum $B; ([math]::Max($x, $y) + 0.05) / ([math]::Min($x, $y) + 0.05) }
     $src = Get-Content (Join-Path $root 'Quietpane.ps1') -Raw
-    $onCream = @([regex]::Matches($src, "New-Text [^\r\n]*?'(#[0-9A-Fa-f]{6})'") | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne '#FFFDF8' } | Sort-Object -Unique)
-    $tooLight = @($onCream | Where-Object { (Get-Contrast $_ '#FAF6EC') -lt 4.5 })
-    $badges = @([regex]::Match($src, 'SevColours = \[ordered\]@\{([^}]+)\}').Groups[1].Value -split ';' | ForEach-Object { if ($_ -match "'(#[0-9A-Fa-f]{6})'") { $matches[1] } })
-    $weakBadges = @($badges | Where-Object { (Get-Contrast '#FFFDF8' $_) -lt 4.5 })
-    $onCream.Count -gt 3 -and $badges.Count -eq 5 -and $tooLight.Count -eq 0 -and $weakBadges.Count -eq 0
+    $light = @{}
+    foreach ($m in [regex]::Matches($src, "'([^']+)' = @\{ Light = '(#[0-9A-F]{6})'; Dark = '(#[0-9A-F]{6})' \}")) { $light[$m.Groups[1].Value.ToUpperInvariant()] = $m.Groups[2].Value }
+    $window = $light['#FAF6EC']; $card = $light['#FFFDF8']
+    $text = @([regex]::Matches($src, "New-Text [^\r\n]*?'(#[0-9A-Fa-f]{6})'") | ForEach-Object { $_.Groups[1].Value.ToUpperInvariant() } | Where-Object { $_ -ne '#FFFDF8' } | Sort-Object -Unique)
+    $tooLight = @(foreach ($c in $text) { foreach ($s in $window, $card) { if (-not $light[$c] -or (Get-Contrast $light[$c] $s) -lt 4.5) { '{0} on {1}' -f $c, $s } } })
+    $badges = @([regex]::Match($src, 'SevColours = \[ordered\]@\{([^}]+)\}').Groups[1].Value -split ';' | ForEach-Object { if ($_ -match "'(#[0-9A-Fa-f]{6})'") { $matches[1].ToUpperInvariant() } })
+    $weakBadges = @($badges | Where-Object { (Get-Contrast '#FFFFFF' $light[$_]) -lt 4.5 })
+    # The main button: its text on the accent, in both modes.
+    $accent = @(foreach ($t in 'Light', 'Dark') {
+        $p = @{}; foreach ($m in [regex]::Matches($src, "'(accent\.[a-z]+)'\s+= @\{ Light = '(#[0-9A-F]{6})'; Dark = '(#[0-9A-F]{6})' \}")) { $p[$m.Groups[1].Value] = $m.Groups[$(if ($t -eq 'Light') { 2 } else { 3 })].Value }
+        foreach ($f in 'accent.fill', 'accent.hover', 'accent.pressed') { if (-not $p[$f] -or -not $p['accent.text'] -or (Get-Contrast $p['accent.text'] $p[$f]) -lt 4.5) { "$t $f" } }
+    })
+    if ($tooLight.Count -or $weakBadges.Count -or $accent.Count) { Write-Host ('        weak: {0} | badges: {1} | accent: {2}' -f ($tooLight -join ', '), ($weakBadges -join ', '), ($accent -join ', ')) }
+    $window -and $card -and $text.Count -gt 3 -and $badges.Count -eq 5 -and $tooLight.Count -eq 0 -and $weakBadges.Count -eq 0 -and $accent.Count -eq 0
 }
 Test-Case 'in the dark as well: every text colour and every badge still reads (WCAG AA, 4.5 to 1)' {
     # The same text colours as above, turned into their dark partners, on both dark surfaces - the window
@@ -2440,6 +2455,19 @@ Test-Case 'in the dark as well: every text colour and every badge still reads (W
     $orphans = @($used | Where-Object { -not $dark.ContainsKey($_) })
     if ($weak.Count -or $weakBadges.Count -or $orphans.Count) { Write-Host ('        weak: {0} | badges: {1} | no dark partner: {2}' -f ($weak -join ', '), ($weakBadges -join ', '), ($orphans -join ', ')) }
     $window -and $card -and $all.Count -gt 5 -and $badges.Count -eq 5 -and $weak.Count -eq 0 -and $weakBadges.Count -eq 0 -and $orphans.Count -eq 0
+}
+Test-Case 'every page draws, in the light and in the dark, and every control has a name in both (4.0)' {
+    # The pictures go where CI keeps them (QP_PAGES_OUT) so the look can be checked by eye; otherwise to Temp.
+    $keep = [bool]$env:QP_PAGES_OUT
+    $dir = if ($keep) { $env:QP_PAGES_OUT } else { Join-Path $env:TEMP ('qp-pages-' + [guid]::NewGuid().ToString('N').Substring(0, 8)) }
+    $env:QP_PAGES = $dir
+    try { $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File (Join-Path $root 'Quietpane.ps1') -SelfTest 2>&1 | Out-String }
+    finally { Remove-Item Env:\QP_PAGES -ErrorAction SilentlyContinue }
+    $pictures = @(Get-ChildItem -LiteralPath $dir -Filter '*.png' -ErrorAction SilentlyContinue)
+    if (-not $keep -and [IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
+    $good = $out -match 'pages: 20 of 20 drawn, unnamed controls: 0 ' -and $pictures.Count -eq 20
+    if (-not $good) { Write-Host ('        ' + (($out -split "`n" | Select-Object -Last 6) -join ' | ')) }
+    $good
 }
 Test-Case 'the choice dialog closes with Esc and starts on the safest choice' {
     $src = Get-Content (Join-Path $root 'Quietpane.ps1') -Raw
