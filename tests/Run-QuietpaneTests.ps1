@@ -3829,11 +3829,12 @@ Test-Case 'the command line makes what it is told in one restore point, and -Und
 }
 Test-Case 'Apply selected makes the ticks of several pages in one restore point, and one Undo puts it all back' {
     Reset-CustomTestArea
-    $since = (Get-Date).AddSeconds(-1)
     $dir = Join-Path $env:TEMP ('qp-sel-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     [void][IO.Directory]::CreateDirectory($dir)
     Use-QpAs $false $tokenSid
     try {
+        # The points made before this run, so only the new one is counted (an earlier test may have made one a second ago).
+        $older = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
         [IO.File]::WriteAllText((Join-Path $dir 'privacy.psd1'), $cliPrivacy)
         [IO.File]::WriteAllText((Join-Path $dir 'customize.psd1'), $cliCustomize)
         [IO.File]::Copy((Join-Path $root 'src\catalog\vendors.psd1'), (Join-Path $dir 'vendors.psd1'))
@@ -3849,7 +3850,7 @@ Test-Case 'Apply selected makes the ticks of several pages in one restore point,
         $out = & $mod $run $dir @{ Privacy = @('t.cli'); Customize = @('t.left'); Devices = @(); Apps = $null }
         $summary = @($out | Where-Object { $_ -and $_.PSObject.Properties['QpSummary'] })
         $made = (Get-QpRegValue -Path $feKey -Name 'Cli').Value -eq 1 -and (Get-QpRegValue -Path $feKey -Name 'Align').Value -eq 0
-        $points = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since })
+        $points = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $older -notcontains $_.Name })
         if ($points.Count -eq 1) { Invoke-QpUndo -Path $points[0].FullName | Out-Null }
         $back = -not (Get-QpRegValue -Path $feKey -Name 'Cli').Exists -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists
     } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false); [IO.Directory]::Delete($dir, $true) }
