@@ -2338,8 +2338,21 @@ function Get-DocText([string]$File) {
     $p = Join-Path $PSScriptRoot $File
     if (-not (Test-Path $p)) { return "$File was not found next to the app. It is available in the GitHub repository." }
     $t = Get-Content -LiteralPath $p -Raw
-    $t = $t -replace '\*\*', '' -replace '(?m)^#{1,6}\s*', '' -replace '\[([^\]]+)\]\(([^)]+)\)', '$1 ($2)'
-    return $t.Trim()
+    $t = $t -replace '\*\*', '' -replace '(?m)^#{1,6}\s*', '' -replace '\[([^\]]+)\]\(([^)]+)\)', '$1 ($2)' -replace '`', ''
+    # A table reads as rows of pipes in plain text, so each row becomes its first cell, then the others
+    # one to a line under their column names.
+    $out = New-Object System.Collections.Generic.List[string]
+    $head = $null
+    foreach ($line in ($t -split "`r?`n")) {
+        if ($line -notmatch '^\s*\|') { $head = $null; $out.Add($line); continue }
+        if ($line -match '^\s*\|[\s:|-]+\|?\s*$') { continue }
+        $cells = @($line.Trim().Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+        if (-not $head) { $head = $cells; continue }
+        $out.Add($cells[0])
+        for ($i = 1; $i -lt $cells.Count; $i++) { $out.Add(('    {0}: {1}' -f $(if ($i -lt $head.Count) { $head[$i] } else { '' }), $cells[$i])) }
+        $out.Add('')
+    }
+    return ($out -join "`r`n").Trim()
 }
 function New-DocExpander([string]$Header, [string]$File) {
     $ex = New-Object System.Windows.Controls.Expander
@@ -6549,8 +6562,13 @@ if ($SelfTest) {
         Update-FromState (& $script:ReadState)
         [void][IO.Directory]::CreateDirectory($env:QP_PAGES)
         $drawn = 0; $full = 0; $unnamed = @(); $menu = @()
+        $choice0 = $script:AppearanceChoice
         foreach ($t in 'Light', 'Dark') {
             Set-Theme $t
+            # Settings shows the theme being drawn as picked. The choice is set first, so ticking its button
+            # changes nothing and writes nothing.
+            $script:AppearanceChoice = $t
+            $script:AppearButtons[$t].IsChecked = $true
             for ($i = 0; $i -lt $ui.Tabs.Items.Count; $i++) {
                 $ui.Tabs.SelectedIndex = $i
                 Update-Buttons
@@ -6591,6 +6609,7 @@ if ($SelfTest) {
                 $window.Height = $h0
             }
         }
+        $script:AppearanceChoice = $choice0
         Set-Theme 'Light'
         'pages: {0} of {1} drawn, unnamed controls: {2} {3}' -f $drawn, (2 * $ui.Tabs.Items.Count), $unnamed.Count, ($unnamed -join ',')
         'full pages: {0} of {1} drawn' -f $full, (2 * $ui.Tabs.Items.Count)
