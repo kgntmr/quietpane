@@ -25,7 +25,7 @@
   <sub><b>No <code>.exe</code>, no installer, no precompiled binary.</b> Quietpane is readable PowerShell plus a few short C# blocks that PowerShell compiles on your PC as it runs, so you can read every line before you run it - and you should, with anything that can ask for administrator rights. <a href="#verify-it-yourself">How to check it in four steps</a>.</sub>
 </p>
 
-<p align="center"><img src="docs/screenshot-home.png" width="820" alt="Quietpane home screen: cards showing what could be better, and one button that does it"></p>
+<p align="center"><img src="docs/screenshot-home.png" width="820" alt="Quietpane home screen: a navigation pane on the left, cards showing what could be better, and one button that does it"></p>
 
 ## Get started
 
@@ -58,11 +58,12 @@ Windows' own shield sits on a button when that change needs administrator rights
 - **Collects nothing, connects to nothing.** No accounts, analytics, telemetry or ads, and no network requests at all. [Check for yourself](#verify-it-yourself).
 - **Tells you first.** Every item explains what it does and its side effects, and **Preview** shows exactly what would change.
 - **Can be undone where Windows allows it.** Clean-up uses your Recycle Bin when an item fits. An oversized item is permanently deleted only when you select it and confirm its exact path and size twice. App removal, hibernation changes and Docker removal also state their effects before you confirm.
-- **Doesn't weaken Windows security.** Quietpane never disables Defender, SmartScreen, the firewall or Windows Update. If you explicitly ask, it can request a Defender scan or let Defender remove one of Defender's own detections.
+- **Doesn't weaken Windows security.** Quietpane never disables Defender, SmartScreen, the firewall or Windows Update. If you explicitly ask, it can request a Defender scan or let Defender remove one of Defender's own detections. On **Personalize** you can ask Windows Update to wait for new features, or not to restart by itself while you're signed in; both are unticked, and each one says what it costs you.
 - **Owns up when something goes wrong.** If a part of your PC can't be read, that part says so and the rest still works. If Undo can't put something back, it says how many and keeps the restore point so you can try again. One job runs at a time, only one copy of the app opens at once, and an error never takes the window down with it.
 - **Says less, means more.** Every screen is one plain line per thing, in everyday words. The detail behind it is one hover or one Tab away, and the full running commentary is always in **Show details** at the bottom. An automated test keeps the window from filling up with words again.
 - **Light or dark, as you like it.** It follows Windows' own light or dark setting, and changes with it while it is open. Rather it didn't? Pick Light or Dark under **Appearance** in Settings, and °C or °F under **Temperatures**. The dark colours were checked for contrast the same way the light ones were.
-- **Easy to take in.** Every tab reads the same way: a ring for how hard something is working, one big number and a bar for what fills up, and a plain list for the rest - the name on the left, the value on the right. Each list tab opens with a short **At a glance** box. Colour only ever says how something stands, and a word beside it always says the same.
+- **Looks like Windows.** A navigation pane on the left like Windows Settings, Windows' own greys and type, and rounded cards. A switch changes something there and then; a tick box waits for **Preview** or **Apply**.
+- **Easy to take in.** Every page reads the same way: a ring for how hard something is working, one big number and a bar for what fills up, and a plain list for the rest - the name on the left, the value on the right. Each list page opens with a short **At a glance** box. Colour only ever says how something stands, and a word beside it always says the same.
 - **Built for keyboard and screen-reader use.** Everything can be done with a keyboard alone, with a clear outline showing where you are; every control has a name screen readers such as Narrator can say, and the status line is read out as it changes. All text meets the WCAG AA contrast standard, and the automated tests fail if a control ever loses its name or a colour gets too faint to read.
 - **Hides nothing.** Plain-text PowerShell you can read, plus four short C# blocks (the graphics driver's temperature, clocks and fan, the drive's own temperature and wear, adding up folder sizes, and making the Start-menu shortcut) - all shipped as source, and compiled on your PC by PowerShell as it runs, only when that part is first needed. The window itself compiles nothing: its taskbar icon and dark title bar use calls WPF already contains. No installer and no `.exe`: it runs from the folder you unzip, and only copies itself to Program Files if you ask for shortcuts or to start it when you sign in.
 
@@ -86,33 +87,33 @@ Quietpane 2.1 went through an extensive internal security engineering review cov
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="docs/screenshot-health.png"><img src="docs/screenshot-health.png" alt="The Health tab: one sentence saying how the PC is doing, rings for the processor and graphics, big numbers with a bar for memory and the drive, the busiest programs, and on the right one list of details in boxes - processor, graphics, memory, drive, battery, network, power and this PC"></a><br>
-      <b>Health</b><br>
-      One sentence, two rings, two big numbers - and one list of everything else.
+      <a href="docs/screenshot-personalize.png"><img src="docs/screenshot-personalize.png" alt="The Personalize page: an At a glance box saying how many settings are already set this way, then groups to open - Taskbar, Start and Search, File Explorer, Appearance, Multitasking, System, Gaming, AI and Copilot, Windows Update and Optional features"></a><br>
+      <b>Personalize</b><br>
+      76 ways Windows looks and behaves, in ten groups.
     </td>
     <td width="50%" align="center">
-      <a href="docs/screenshot-privacy.png"><img src="docs/screenshot-privacy.png" alt="The Privacy tab: an At a glance box summing up add-ons, camera and microphone use and settings already off, then the browser add-ons listed with what each one is allowed to read, then the settings you can switch off"></a><br>
+      <a href="docs/screenshot-privacy.png"><img src="docs/screenshot-privacy.png" alt="The Privacy page: an At a glance box summing up add-ons, camera and microphone use and settings already off, then the browser add-ons, camera and microphone use, live connections, and the settings you can switch off"></a><br>
       <b>Privacy</b><br>
-      At a glance, then your browser add-ons and 32 settings to switch off.
+      At a glance, then your browser add-ons and 36 settings to switch off.
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="docs/screenshot-space.png"><img src="docs/screenshot-space.png" alt="The Free up space tab: visible and eligible totals, then grouped temporary files, caches, Docker storage and Windows system storage"></a><br>
+      <a href="docs/screenshot-space.png"><img src="docs/screenshot-space.png" alt="The Free up space page: how full the drive is and what can be cleared, then protected items, temporary files, caches, Docker storage and Windows system storage"></a><br>
       <b>Free up space</b><br>
       How full the drive is, then the leftovers, one row each.
     </td>
     <td width="50%" align="center">
-      <a href="docs/screenshot-settings.png"><img src="docs/screenshot-settings.png" alt="The Settings tab: appearance, temperatures in Celsius or Fahrenheit, switches for starting at sign-in and for being told when things switch back on, the Start menu button and updates, each on its own row"></a><br>
+      <a href="docs/screenshot-settings.png"><img src="docs/screenshot-settings.png" alt="The Settings page: appearance, temperatures in Celsius or Fahrenheit, protected files and folders, switches for starting at sign-in and for being told when things switch back on, the Start menu button and updates, each on its own row with an icon"></a><br>
       <b>Settings</b><br>
       One row per setting, the choice on the right.
     </td>
   </tr>
 </table>
 
-<sub>Real screens from a real PC.</sub>
+<sub>Real screens, drawn by the Windows test run.</sub>
 
-<p align="center"><a href="docs/screenshot-health-dark.png"><img src="docs/screenshot-health-dark.png" width="600" alt="The Health tab in dark mode: the same rings, numbers and list in dark colours with light text"></a><br><sub>The same window in dark mode, which it picks up from Windows.</sub></p>
+<p align="center"><a href="docs/screenshot-home-dark.png"><img src="docs/screenshot-home-dark.png" width="600" alt="The Home page in dark mode: the same navigation pane and cards in dark greys with light text"></a><br><sub>The same window in dark mode, which it picks up from Windows.</sub></p>
 
 ## What's inside
 
@@ -136,11 +137,13 @@ Every finding says who found it: **Microsoft Defender** (a real detection, named
 
 **Privacy.** **Your browser add-ons** first, because they see more of your browsing than anything else: every add-on in Edge, Chrome, Brave, Vivaldi, Opera, Opera GX and Firefox, the ones that see the most at the top, each with one plain line - "Reads and changes everything on every site you visit", or the handful of sites it is limited to - plus where it came from (you, or a program on this PC), whether it is on, and when it arrived. Tick one and the browser is told not to load it; the browser then says an administrator blocked it, which is you, and Undo takes that away again. The browser's own files are never written to, and its own parts (its PDF viewer, its store) are summed up in a line rather than filling the list. For Firefox, Vivaldi and Opera the list is read-only, and says where to switch one off instead of pretending.
 
-Then: which apps used your camera, microphone and location, and when, as Windows itself records it. Switch any Store app off (the same switch as in Settings, with Undo); desktop programs share one switch in Windows, and Quietpane says so. Also **what's talking to the internet right now**: the programs with a connection open and where it goes, named from the addresses Windows has already looked up. It is a live list while you watch it, nothing is blocked, and Quietpane still makes no connections of its own. Then 32 settings in five sections: what Windows sends to Microsoft, privacy, ads and tips, background services, and browsers and other software (Edge, Chrome, Office, VS Code and more). Each is one plain line, with the full explanation when you point at it or Tab to it. Anything already done says so.
+Then: which apps used your camera, microphone and location, and when, as Windows itself records it. Switch any Store app off (the same switch as in Settings, with Undo); desktop programs share one switch in Windows, and Quietpane says so. Also **what's talking to the internet right now**: the programs with a connection open and where it goes, named from the addresses Windows has already looked up. It is a live list while you watch it, nothing is blocked, and Quietpane still makes no connections of its own. Then 36 settings in five sections: what Windows sends to Microsoft, privacy, ads and tips, background services, and browsers and other software (Edge, Chrome, Office, VS Code and more). Each is one plain line, with the full explanation when you point at it or Tab to it. Anything already done says so.
 
 **Telemetry.** The background extras your PC's makers left running (NVIDIA, Intel, AMD, MSI, ASUS, Dell, HP, Lenovo, Acer), listed only if they're actually on your PC. It targets known reporting, updater and helper components rather than drivers, and each item says what it changes and what should keep working. Extras you could remove are left unticked, and Quietpane warns you before removing one because that can't be undone.
 
-**Apps.** *Starts when you sign in:* **what each one costs you**, worst first - the memory it is using right now, how long after you signed in it started, and the time Windows itself recorded for it where there is one. *Installed apps* is a neutral inventory of desktop and Store apps. It shows the size Windows or the installer reports, says when the size is unknown, and never labels ordinary software as bloat. Quietpane runs only the registered uninstaller and protects Windows components.
+**Personalize.** How Windows looks and behaves, in ten groups: the taskbar, Start and search, File Explorer, appearance, multitasking, system, gaming, AI and Copilot, Windows Update, and optional features. Where one question has several answers, such as where the taskbar sits, ticking one unticks the others. A setting your Windows version doesn't have says **[not on this PC]**. When a change only shows after Explorer starts again, the preview says so. **Remove all pinned apps from Start** keeps a copy of your own Start layout in the restore point, so Undo puts your pins back. **Windows Subsystem for Linux** and **Windows Sandbox** can be turned on here too. They use files already on your PC, never Windows Update, and they say when a restart is needed. Only two are recommended: showing file name extensions, and turning off Recall.
+
+**Apps.** *Starts when you sign in:* **what each one costs you**, worst first - the memory it is using right now, how long after you signed in it started, and the time Windows itself recorded for it where there is one. *Installed apps* is a neutral inventory of desktop and Store apps. The list of pre-installed Store apps you can remove includes the ones [Win11Debloat](https://github.com/Raphire/Win11Debloat) removes; the ones it calls risky stay unticked, with its warning. It shows the size Windows or the installer reports, says when the size is unknown, and never labels ordinary software as bloat. Quietpane runs only the registered uninstaller and protects Windows components.
 
 **Free up space** shows total bytes and bytes eligible now before it asks you to choose. Young temporary files are visible but unticked. Large entries are grouped into temporary files, application and automation caches, Docker storage, and Windows system storage. Repository markers and files or folders you protect in Settings exclude project data. Docker containers, images, build cache and unused named volumes are separate choices; active dependencies are refused and named volumes are never preselected. The Docker virtual disk is advisory only. The hibernation row names its effect on Hibernate and Fast Startup. Files go to the Recycle Bin when they fit; an oversized selected item needs two permanent-deletion confirmations.
 
@@ -148,13 +151,18 @@ Then: which apps used your camera, microphone and location, and when, as Windows
 
 **Undo** puts back every recorded change, each with the value and type it had before. **Settings** is one row per setting, with the choice on the right: **Appearance**, **Temperatures** (°C or °F), and two switches - a switch is used only where flipping it changes things there and then, and it shows "on" only once that has worked. **Start Quietpane when I sign in** has it wait on the taskbar, doing nothing until you click it. **Also tell me if Windows switches things back on** has it check once as you sign in (about a second of work) and badge its taskbar icon with the number, only if something came back. One button adds it to your Start menu and desktop with its own icon, so it is easy to find and pins to the taskbar properly. The policies are at the bottom, readable offline. Both open Quietpane's own copy in `C:\Program Files\Quietpane`, so moving or deleting the folder you unzipped never breaks them. Opening a newer Quietpane brings that copy up to date, an older one never replaces it, and an old unzipped folder opened afterwards opens the newer copy instead.
 
+**Your choices, saved.** **Settings > Your choices** saves what is ticked to a file, and ticks from one again. Loading a file only ticks boxes: you still press **Preview** or **Apply**. The file holds the names of Quietpane's own settings and nothing else, and anything else in it is refused.
+
+**From the command line.** `Quietpane.ps1 -Apply <ids>`, `-Config <file>` and `-Undo`, with `-Preview` to look first, do the same as the window without opening it. They go through the same checks, all in one restore point, and they never ask for administrator rights: run them from an admin shell when that's needed. From an admin shell, `-ForAccount <SID>` makes the choices for another account on this PC, and `-NewUsers` makes them for the Default profile that new accounts are copied from (for Sysprep). Only that account's own settings are changed that way, and `-Undo` puts them back. `Get-Help .\Quietpane.ps1` lists it all.
+
 **Updates, without going online.** Quietpane never checks the internet for a newer version. **Settings > Updates > Look for a newer version** says first that it will open GitHub in your browser, and only then does - your browser connects, Quietpane doesn't. If a newer `Quietpane.zip` is already in your Downloads folder, Home says so in one line and **Install it** does the rest: it unpacks it next to the file, keeping Windows' downloaded-from-the-internet mark on every file so SmartScreen still checks it, and starts it the way a double-click would, so SmartScreen checks it as usual. **Install an update from a file...** does the same for a ZIP you pick. Only files named `Quietpane*.zip` are looked at, and only the version written inside them is read.
 
 ## What it deliberately doesn't do
 
 | Left alone | Why |
 |---|---|
-| Defender, SmartScreen, firewall, Windows Update | Your security and updates come first |
+| Defender, SmartScreen, firewall | Your security comes first |
+| Windows Update | Never turns it off. If you ask, it can delay new features and stop restarts while you're signed in |
 | Drivers, audio and chipset software | Your hardware has to keep working |
 | The global "background apps off" switch | It breaks notifications for Store apps |
 | Blocking Microsoft servers in the hosts file | It breaks Windows Update, the Store and Defender |
@@ -163,7 +171,7 @@ Then: which apps used your camera, microphone and location, and when, as Windows
 
 ## Verify it yourself
 
-1. **Read it.** The app is `Quietpane.ps1` (the window), `src/Quietpane.psm1` (the engine) and `src/catalog/*.psd1` (the lists of settings, apps, folders and brands). The non-PowerShell code is four short C# blocks in the engine, all of them readable in `src/Quietpane.psm1`: one asks the graphics driver three read-only questions (list the adapters, ask each one, close it), one asks the drive about its own temperature and wear (it opens the drive with **no read or write rights at all** - only enough to ask it about itself - so it cannot alter a byte, and closes it again), one adds up folder sizes for "Where your space went" (it reads names and sizes and opens nothing), and one makes the Start-menu shortcut through Windows' own shortcut object. The window compiles nothing of its own: to name the app to Windows (so the taskbar shows its icon instead of PowerShell's) and to ask for a dark title bar when the window is dark, it uses two calls that WPF itself already contains, and WPF draws the window at your screen's real resolution by itself. PowerShell compiles the engine's blocks on your PC with `Add-Type` the first time each is needed; no compiled file ships in the ZIP.
+1. **Read it.** The app is `Quietpane.ps1` (the window and the command line), `src/Quietpane.psm1` (the engine) and `src/catalog/*.psd1` (the lists of settings, Personalize settings, apps, folders and brands). The non-PowerShell code is four short C# blocks in the engine, all of them readable in `src/Quietpane.psm1`: one asks the graphics driver three read-only questions (list the adapters, ask each one, close it), one asks the drive about its own temperature and wear (it opens the drive with **no read or write rights at all** - only enough to ask it about itself - so it cannot alter a byte, and closes it again), one adds up folder sizes for "Where your space went" (it reads names and sizes and opens nothing), and one makes the Start-menu shortcut through Windows' own shortcut object. The window compiles nothing of its own: to name the app to Windows (so the taskbar shows its icon instead of PowerShell's) and to ask for a dark title bar when the window is dark, it uses two calls that WPF itself already contains, and WPF draws the window at your screen's real resolution by itself. PowerShell compiles the engine's blocks on your PC with `Add-Type` the first time each is needed; no compiled file ships in the ZIP.
 2. **Search for network code.** In the folder, run:
    ```powershell
    Select-String -Path .\Quietpane.ps1, .\src\Quietpane.psm1 -Pattern 'Invoke-WebRequest|Invoke-RestMethod|WebClient|HttpClient|BitsTransfer|TcpClient|curl|wget|DownloadString'

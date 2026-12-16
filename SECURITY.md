@@ -43,6 +43,16 @@ Since 2.1, Quietpane opens with the rights of the account that started it and as
 
 **Another administrator saying yes.** On a standard account, the administrator who answers the prompt is a different account. The administrator window compares the two by SID (never by name) and then allows only changes whose every part is machine-wide. Anything touching the asking account's own settings is refused before anything is written, and nothing is saved into either account's folders.
 
+**The command line, another account, and new accounts (3.0).** `Quietpane.ps1 -Apply`, `-Config` and `-Undo` run the same batch checks as the window, in one restore point, and never ask for administrator rights: a change that needs them is refused whole unless the shell already has them. From an admin shell, `-ForAccount <SID>` or `-NewUsers` (the Default profile, for Sysprep) makes choices for that account instead of the shell's own:
+- The account must be in Windows' own list of profiles, named by its exact SID - never a built-in account, never the shell's own. Its profile folder must sit directly in Windows' profiles folder, with its `NTUSER.DAT` there and no link on the way.
+- Only that account's own registry settings are made: never a machine-wide setting, a file, a service, a task or an app, and never `HKCU\Software\Classes`. The whole batch is checked for that before its first write.
+- While its settings are open, every read and write the engine makes under `HKCU` goes to that account. The settings file is loaded under a name of Quietpane's own, and let go again afterwards.
+- The restore point (schema version 3) names the account. It is refused if it names a built-in account or the reader's own, or if it holds anything but that account's own registry settings. `-Undo` opens that account's settings again to put them back.
+
+**Files of choices.** **Settings > Your choices** and `-Config` read a file that anyone could have written, so it is read as untrusted: at most 256 KB, never through a link, strict JSON with exactly the fields Quietpane writes, and only short lists of Quietpane's own setting ids. An id Quietpane doesn't know is left out and named. In the window, a file only ticks boxes. From the command line, it goes through the same checks as `-Apply`.
+
+**Optional features and Start pins.** Turning on Windows Subsystem for Linux or Windows Sandbox needs administrator rights. It only accepts feature names that are in Quietpane's own lists, and tells Windows never to fetch files online. **Remove all pinned apps from Start** replaces only the asking account's own Start layout file, after checking there is no link on the way. The file it copies in is the blank layout that ships with Quietpane; its SHA256 is in the [README](README.md#verify-it-yourself).
+
 **Where it keeps things.**
 - `%LOCALAPPDATA%\Quietpane`: your settings, notes, "Leave it for now" choices and restore points for changes made with your own rights. Only the ordinary window replays those restore points. Before writing there, the administrator window checks the folder and file aren't links or junctions and writes through a temporary file.
 - `%ProgramData%\Quietpane`: locked when an administrator window first uses it - owner Administrators, inheritance off, and exactly two entries: SYSTEM and Administrators, full control. There is no entry for any other account, not even to read. The lock is read back and checked, and the folder refused if it is anything else. New restore points go into a `machine\points` folder created inside the locked folder, and quarantined files into `machine\quarantine`, which has its own protected lock, so it stays shut even if the main one is ever changed. A quarantined file is copied into a new file there - so it takes the quarantine's lock rather than keeping the permissions it had - checked against its hash, and only then removed from where it was; putting it back works the same way in reverse.
@@ -59,7 +69,7 @@ Since 2.1, Quietpane opens with the rights of the account that started it and as
 - Windows builds, domain policies and account types differ in their default owners, inherited permissions and UAC settings. What has been checked, and on what, is in each release's review.
 - Some checks need another account, another PC or another Windows version. They are listed as outstanding until they have been done, never assumed.
 
-For the release-specific engineering review and verification evidence, see the [Quietpane 2.1 Internal Security Engineering Review](docs/security/audits/2026-09-quietpane-2.1-security-audit.md).
+For the release-specific engineering review and verification evidence, see the [Quietpane 2.1 Internal Security Engineering Review](docs/security/audits/2026-09-quietpane-2.1-security-audit.md), and for what 3.0 adds, the [3.0 addendum](docs/security/audits/2026-12-quietpane-3.0-security-addendum.md).
 
 ## Security reviews
 
@@ -68,6 +78,7 @@ Internal engineering reviews of security-sensitive releases, carried out by the 
 | Release | Review | Date |
 |---|---|---|
 | 2.1 | [Quietpane 2.1 Internal Security Engineering Review](docs/security/audits/2026-09-quietpane-2.1-security-audit.md) | September 2026 |
+| 3.0 (not yet released) | [Quietpane 3.0 Security Addendum](docs/security/audits/2026-12-quietpane-3.0-security-addendum.md): machine-wide settings, another account and new accounts, files of choices | December 2026 |
 
 ## Getting a genuine copy
 - The only official source is **[github.com/kgntmr/quietpane](https://github.com/kgntmr/quietpane)**, published by KomodoWorks ([komodoworks.com](https://www.komodoworks.com)).

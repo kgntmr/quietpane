@@ -18,7 +18,7 @@ Quietpane:
 - keeps restore points for changes that can be undone;
 - labels the few actions that cannot be undone;
 - ships as readable PowerShell and source C# - no `.exe` or precompiled binary;
-- leaves Defender, SmartScreen, the firewall and Windows Update enabled.
+- leaves Defender, SmartScreen, the firewall and Windows Update enabled. If you ask, it can make Windows Update wait for new features, or not restart by itself while you're signed in.
 
 It can ask Microsoft Defender to scan or remove one of Defender's own detections, but only when you choose that action.
 
@@ -129,6 +129,12 @@ GitHub Actions can build a deterministic ZIP, but the published v2.1.0 download 
 The published v2.1.0 ZIP is not byte-for-byte reproducible from a fresh checkout because that older build path kept source timestamps in the archive. The new build script fixes entry order and metadata and self-checks timestamp independence for future releases.
 
 Those are things we want to improve, not things we pretend are already solved.
+
+### The next version (3.0)
+
+The code in this repository is moving towards Quietpane 3.0. It brings in Win11Debloat's settings as Quietpane's own lists, a Personalize page, a command line, files of saved choices, and changes for another account or for new accounts from an admin shell. None of that is in the published v2.1.0 download.
+
+What 3.0 adds is reviewed in the [3.0 Security Addendum](docs/security/audits/2026-12-quietpane-3.0-security-addendum.md). Its automated tests run with administrator rights on GitHub Actions. The checks it still needs on a real PC are listed there: the suite without administrator rights, a real second account, a real Sysprep, and turning Windows Subsystem for Linux and Windows Sandbox on and off on real hardware. Until they are done, they stay listed as outstanding.
 
 ### Independent review
 
