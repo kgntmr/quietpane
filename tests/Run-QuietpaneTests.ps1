@@ -3587,8 +3587,14 @@ Test-Case 'optional Windows features are the PC''s to change, need admin rights,
     # A name no Windows has: even if the refusal ever broke, there would be nothing to turn on.
     Use-QpAs $false $tokenSid
     try { $s = @(& $mod { Invoke-QpCatalogItems -Catalog @(@{ Id = 't.feat'; Title = 'Feature'; Actions = @(@{ Type = 'WindowsFeature'; Name = 'Quietpane-NoSuchFeature'; State = 'Enabled' }) }) -Ids 't.feat' })[-1] } finally { Reset-QpAs }
-    $op.Kind -eq 'WindowsFeature' -and $pol.Scope -eq 'Machine' -and $pol.Privilege -eq 'Admin' -and $odd.Refused -and
-    $null -eq $none -and $noState.Result -eq 'Refused' -and $s.QpSummary -and $s.Refused -ge 1 -and $s.Changed -eq 0
+    $ok = $op.Kind -eq 'WindowsFeature' -and $pol.Scope -eq 'Machine' -and $pol.Privilege -eq 'Admin' -and $odd.Refused -and
+        $null -eq $none -and $noState.Result -eq 'Refused' -and $s.QpSummary -and $s.Refused -ge 1 -and $s.Changed -eq 0
+    # Six checks in one: when it fails, say which, so the run's log is enough to find out why.
+    if (-not $ok) {
+        throw ('kind={0} scope={1} privilege={2} oddRefused={3} notOnPc=[{4}]({5}) noState={6} batch={7}/{8}/{9}' -f $op.Kind, $pol.Scope, $pol.Privilege, $odd.Refused,
+            $none, $(if ($null -eq $none) { 'null' } else { $none.GetType().Name }), $noState.Result, $s.QpSummary, $s.Refused, $s.Changed)
+    }
+    $ok
 }
 Test-Case 'a restore point may turn back only the optional features a catalog changes, and only from the machine store' {
     $fe = @{ Type = 'WindowsFeature'; Name = 'Quietpane-TestFeature'; WasEnabled = $false }
