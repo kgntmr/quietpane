@@ -3661,10 +3661,13 @@ function Get-QpWindowsFeatureState {
     param([Parameter(Mandatory)][string]$Name)
     if ($Name -notmatch $script:FeatureNamePattern) { return $null }
     if (Test-QpAdmin) {
-        try {
-            $f = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop
-            if ($f) { if ([string]$f.State -like 'Enable*') { return 'Enabled' } else { return 'Disabled' } }
-        } catch { }
+        $asked = $false; $f = $null
+        try { $f = @(Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop)[0]; $asked = $true } catch { }
+        if ($asked) {
+            # Windows' servicing answered: nothing at all means this Windows has no such feature.
+            if (-not $f) { return $null }
+            if ([string]$f.State -like 'Enable*') { return 'Enabled' } else { return 'Disabled' }
+        }
     }
     $cim = $null
     # The name was checked above, so it cannot carry a quote into the filter.
