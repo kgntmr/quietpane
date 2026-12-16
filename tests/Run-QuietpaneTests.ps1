@@ -3452,6 +3452,159 @@ Test-Case 'Docker cleanup never contains a broad prune-volumes command' {
     $src -notmatch 'docker system prune\s+--volumes' -and $src -match 'container rm' -and $src -match 'volume rm' -and $src -match 'image rm'
 }
 
+Section 'Changes for the Windows customisations: removals, versions, either/or, optional features (3.0)'
+# Everything below runs in this run's own registry area and stores. No optional Windows feature is ever
+# turned on or off: those checks use a name no Windows has, or stop at the refusal.
+$feKey = 'HKCU:\Software\QuietpaneTest\Custom'
+function Reset-CustomTestArea { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false); New-Item -Path $feKey -Force | Out-Null }
+function ConvertTo-TestEntry($Entry) { ConvertFrom-QpStrictJson -Text ($Entry | ConvertTo-Json -Compress) -MaxBytes 1MB }
+
+Test-Case 'a value is removed, recorded first, and Undo puts it back with its old type' {
+    Reset-CustomTestArea
+    Set-ItemProperty -Path $feKey -Name 'V' -Value 'keep %TEMP% as written' -Type ExpandString
+    $x = $null
+    try {
+        $x = & $mod { param($k)
+            Start-QpSession 'regdelete-test'
+            $p = $script:Session.Path
+            try {
+                $a = @{ Type = 'RegDelete'; Path = $k; Name = 'V' }
+                $first = Invoke-QpAction -Action $a
+                $again = Invoke-QpAction -Action $a
+                $applied = Test-QpActionApplied $a
+            } finally { Stop-QpSession }
+            [pscustomobject]@{ Path = $p; First = $first.Result; Again = $again.Result; Applied = $applied }
+        } $feKey
+        $gone = -not (Get-QpRegValue -Path $feKey -Name 'V').Exists
+        $r = @(Invoke-QpUndo -Path $x.Path)[-1]
+        $back = Get-QpRegValue -Path $feKey -Name 'V'
+        $x.First -eq 'Changed' -and $x.Again -eq 'Unchanged' -and $x.Applied -is [bool] -and $x.Applied -and $gone -and
+        $r.Failed -eq 0 -and $back.Exists -and $back.Kind -eq 'ExpandString' -and $back.Value -eq 'keep %TEMP% as written'
+    } finally {
+        if ($x -and $x.Path -and (Test-Path $x.Path)) { Remove-Item -LiteralPath $x.Path -Recurse -Force }   # the test's own restore point
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false)
+    }
+}
+Test-Case 'removing a value: Preview changes nothing, it is a registry change like any other, and a machine-wide one needs admin rights' {
+    Reset-CustomTestArea
+    Set-ItemProperty -Path $feKey -Name 'P' -Value 1 -Type DWord
+    try {
+        $pv = & $mod { param($k) Invoke-QpAction -Action @{ Type = 'RegDelete'; Path = $k; Name = 'P' } -Preview } $feKey
+        $still = (Get-QpRegValue -Path $feKey -Name 'P').Exists
+        $op = @(Get-QpActionOperations @(@{ Type = 'RegDelete'; Path = 'HKLM:\SOFTWARE\QuietpaneTest'; Name = 'X' }))[0]
+        $pol = Get-QpOperationPolicy $op
+        # Refused by the batch check, before the value is even looked at - so nothing real is ever at risk here.
+        Use-QpAs $false $tokenSid
+        try { $s = @(& $mod { Invoke-QpCatalogItems -Catalog @(@{ Id = 't.hklm'; Title = 'Machine'; Actions = @(@{ Type = 'RegDelete'; Path = 'HKLM:\SOFTWARE\QuietpaneTest'; Name = 'X' }) }) -Ids 't.hklm' })[-1] } finally { Reset-QpAs }
+        $null -eq $pv -and $still -and $op.Kind -eq 'Reg' -and $pol.Scope -eq 'Machine' -and $pol.Privilege -eq 'Admin' -and
+        $s.QpSummary -and $s.Refused -ge 1 -and $s.Changed -eq 0
+    } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+}
+Test-Case 'a value a catalog removes is one Undo may put back; a value no catalog names still is not' {
+    $dir = Join-Path $env:TEMP ('qp-cat-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][IO.Directory]::CreateDirectory($dir)
+    try {
+        [IO.File]::WriteAllText((Join-Path $dir 'privacy.psd1'), "@{ Items = @( @{ Id = 't.del'; Title = 'Remove it'; Actions = @( @{ Type = 'RegDelete'; Path = 'HKCU:\Software\Microsoft\QuietpaneDeleteTest'; Name = 'Gone' } ) } ) }")
+        [IO.File]::Copy((Join-Path $root 'src\catalog\vendors.psd1'), (Join-Path $dir 'vendors.psd1'))
+        $x = & $mod { param($d)
+            $wasRoot = $script:CatalogRoot; $wasCache = $script:CatalogCache
+            try {
+                $script:CatalogRoot = $d; $script:CatalogCache = @{}; $script:AllowedRegCache = $null
+                [pscustomobject]@{
+                    Named = Test-QpAllowedUndoTarget 'Reg' 'HKCU:\Software\Microsoft\QuietpaneDeleteTest' 'Gone'
+                    Other = Test-QpAllowedUndoTarget 'Reg' 'HKCU:\Software\Microsoft\QuietpaneDeleteTest' 'NotNamed'
+                }
+            } finally { $script:CatalogRoot = $wasRoot; $script:CatalogCache = $wasCache; $script:AllowedRegCache = $null }
+        } $dir
+    } finally { [IO.Directory]::Delete($dir, $true) }
+    $x.Named -and -not $x.Other
+}
+Test-Case 'two answers to one either/or question are refused before anything changes, with no restore point' {
+    Reset-CustomTestArea
+    $since = (Get-Date).AddSeconds(-1)
+    $cat = @(
+        @{ Id = 't.left'; Title = 'Left'; Choice = 'test.align'; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'Align'; Value = 0 }) }
+        @{ Id = 't.centre'; Title = 'Centre'; Choice = 'test.align'; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'Align'; Value = 1 }) }
+    )
+    try {
+        $s = @(& $mod { param($c) Invoke-QpCatalogItems -Catalog $c -Ids 't.left', 't.centre' } $cat)[-1]
+        $s.QpSummary -and $s.Refused -eq 1 -and $s.Changed -eq 0 -and -not (Get-QpRegValue -Path $feKey -Name 'Align').Exists -and
+        @(Get-ChildItem (Get-TestRestoreRoot) -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since }).Count -eq 0
+    } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+}
+Test-Case 'one answer goes ahead, and Explorer is asked for only when something that needs it really changed' {
+    Reset-CustomTestArea
+    $cat = @(
+        @{ Id = 't.left'; Title = 'Left'; Choice = 'test.align'; RestartsExplorer = $true; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'Align'; Value = 0 }) }
+        @{ Id = 't.plain'; Title = 'Plain'; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'Plain'; Value = 1 }) }
+    )
+    $x = $null
+    try {
+        $x = & $mod { param($c)
+            Start-QpSession 'choice-test'
+            $p = $script:Session.Path
+            try {
+                $first = @(Invoke-QpCatalogItems -Catalog $c -Ids 't.left')[-1]
+                $again = @(Invoke-QpCatalogItems -Catalog $c -Ids 't.left')[-1]
+                $plain = @(Invoke-QpCatalogItems -Catalog $c -Ids 't.plain')[-1]
+            } finally { Stop-QpSession }
+            [pscustomobject]@{ Path = $p; First = $first; Again = $again; Plain = $plain }
+        } $cat
+        $x.First.Changed -eq 1 -and $x.First.ExplorerRestart -eq $true -and
+        $x.Again.Unchanged -eq 1 -and $x.Again.ExplorerRestart -eq $false -and
+        $x.Plain.Changed -eq 1 -and $x.Plain.ExplorerRestart -eq $false
+    } finally {
+        if ($x -and $x.Path -and (Test-Path $x.Path)) { Remove-Item -LiteralPath $x.Path -Recurse -Force }
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false)
+    }
+}
+Test-Case 'an item made for another version of Windows shows as not on this PC, and is never changed' {
+    Reset-CustomTestArea
+    $cat = @(
+        @{ Id = 't.future'; Title = 'Future'; MinBuild = 999999; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'F'; Value = 1 }) }
+        @{ Id = 't.past'; Title = 'Past'; MaxBuild = 1; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'F'; Value = 1 }) }
+        @{ Id = 't.now'; Title = 'Now'; MinBuild = 1; MaxBuild = 999999; Actions = @(@{ Type = 'Reg'; Path = $feKey; Name = 'N'; Value = 1 }) }
+    )
+    try {
+        $build = & $mod { Get-QpWindowsBuild }
+        $st = & $mod { param($c) Get-QpCatalogStatus $c } $cat
+        $s = @(& $mod { param($c) Invoke-QpCatalogItems -Catalog $c -Ids 't.future', 't.past' } $cat)[-1]
+        $edges = & $mod {
+            (-not (Test-QpItemOnThisBuild @{ MinBuild = 22000 } -Build 19045)) -and (Test-QpItemOnThisBuild @{ MinBuild = 22000 } -Build 22000) -and
+            (Test-QpItemOnThisBuild @{ MaxBuild = 22000 } -Build 22000) -and (-not (Test-QpItemOnThisBuild @{ MaxBuild = 22000 } -Build 22621)) -and
+            (Test-QpItemOnThisBuild @{ MinBuild = 22000 } -Build 0)
+        }
+        $build -gt 0 -and $st['t.future'] -eq 'NotApplicable' -and $st['t.past'] -eq 'NotApplicable' -and $st['t.now'] -eq 'NotApplied' -and
+        $s.Changed -eq 0 -and $s.Unchanged -eq 2 -and -not (Get-QpRegValue -Path $feKey -Name 'F').Exists -and $edges
+    } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
+}
+Test-Case 'optional Windows features are the PC''s to change, need admin rights, and an odd name is refused outright' {
+    $op = @(Get-QpActionOperations @(@{ Type = 'WindowsFeature'; Name = 'Microsoft-Windows-Subsystem-Linux'; State = 'Enabled' }))[0]
+    $pol = Get-QpOperationPolicy $op
+    $odd = Get-QpOperationPolicy (New-QpOperation -Kind WindowsFeature -Target "x' OR Name LIKE '%")
+    $none = Test-QpActionApplied @{ Type = 'WindowsFeature'; Name = 'Quietpane-NoSuchFeature'; State = 'Enabled' }
+    $noState = & $mod { Invoke-QpAction -Action @{ Type = 'WindowsFeature'; Name = 'Quietpane-NoSuchFeature' } }
+    # A name no Windows has: even if the refusal ever broke, there would be nothing to turn on.
+    Use-QpAs $false $tokenSid
+    try { $s = @(& $mod { Invoke-QpCatalogItems -Catalog @(@{ Id = 't.feat'; Title = 'Feature'; Actions = @(@{ Type = 'WindowsFeature'; Name = 'Quietpane-NoSuchFeature'; State = 'Enabled' }) }) -Ids 't.feat' })[-1] } finally { Reset-QpAs }
+    $op.Kind -eq 'WindowsFeature' -and $pol.Scope -eq 'Machine' -and $pol.Privilege -eq 'Admin' -and $odd.Refused -and
+    $null -eq $none -and $noState.Result -eq 'Refused' -and $s.QpSummary -and $s.Refused -ge 1 -and $s.Changed -eq 0
+}
+Test-Case 'a restore point may turn back only the optional features a catalog changes, and only from the machine store' {
+    $fe = @{ Type = 'WindowsFeature'; Name = 'Quietpane-TestFeature'; WasEnabled = $false }
+    $unknown = Test-QpUndoEntry -Entry (ConvertTo-TestEntry $fe) -Scope Machine
+    & $mod { $script:TestFeatureNames = @('Quietpane-TestFeature') }
+    try {
+        $known = Test-QpUndoEntry -Entry (ConvertTo-TestEntry $fe) -Scope Machine
+        $odd = $fe.Clone(); $odd['Name'] = "Quietpane-TestFeature'"
+        $oddWhy = Test-QpUndoEntry -Entry (ConvertTo-TestEntry $odd) -Scope Machine
+        $extra = $fe.Clone(); $extra['Source'] = 'C:\Windows'
+        $extraWhy = Test-QpUndoEntry -Entry (ConvertTo-TestEntry $extra) -Scope Machine
+        $mine = Test-PointRefused (New-UserPoint 'feature' @($fe)) "doesn't belong among your own settings"
+    } finally { & $mod { $script:TestFeatureNames = @() } }
+    $unknown -match "doesn't change" -and $known -eq '' -and $oddWhy -match "doesn't change" -and $extraWhy -match "field Quietpane doesn't write" -and $mine
+}
+
 Section 'The tests themselves leave your real Quietpane folders alone'
 Test-Case 'every store this run used was its own, under %TEMP%' {
     $paths = @((Get-QpUserStorePath), (Get-TestStoreFile 'audit.log'), (Get-TestRestoreRoot))

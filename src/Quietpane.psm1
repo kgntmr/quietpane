@@ -710,7 +710,8 @@ function Test-QpRegistryWritable {
 # ---- operations: every change Quietpane can make, described before it is made
 
 $script:OperationKinds = @('Reg', 'Service', 'Task', 'Env', 'Hosts', 'File', 'AppxUser', 'AppxProvisioned', 'Uninstall',
-    'StartupApproved', 'ExtBlock', 'Quarantine', 'Remediate', 'SignInTask', 'ProgramFilesCopy', 'Shortcut', 'Cleanup', 'Recycle', 'Docker', 'Hibernation', 'Undo')
+    'StartupApproved', 'ExtBlock', 'Quarantine', 'Remediate', 'SignInTask', 'ProgramFilesCopy', 'Shortcut', 'Cleanup', 'Recycle', 'Docker', 'Hibernation', 'Undo',
+    'WindowsFeature')
 
 function New-QpOperation {
     <#
@@ -731,6 +732,7 @@ function Format-QpOperation($Op) {
         'Task'      { return "task $($Op.Target)$($Op.Name)" }
         'Reg'       { return "$($Op.Target)\$($Op.Name)" }
         'Env'       { return "environment variable $($Op.Target)" }
+        'WindowsFeature' { return "optional Windows feature $($Op.Target)" }
         'Hosts'     { return 'the hosts file' }
         'Uninstall' { return "uninstalling $($Op.Name)" }
         'Undo'      { return "undoing $(Split-Path $Op.Target -Leaf)" }
@@ -904,6 +906,11 @@ function Get-QpOperationPolicy {
             if ($Op.Target -ne 'hibernation') { return (& $refuse 'that is not the Windows hibernation setting') }
             $scope = 'Machine'; $priv = 'Admin'
         }
+        'WindowsFeature' {
+            # An optional part of Windows, such as the Linux subsystem: turning one on or off is the PC's.
+            if ([string]$Op.Target -notmatch $script:FeatureNamePattern) { return (& $refuse "that is not an optional Windows feature Quietpane changes ($($Op.Target))") }
+            $scope = 'Machine'; $priv = 'Admin'
+        }
         'Uninstall' {
             if ($Op.Hive -notin 'HKCU', 'HKLM') { return (& $refuse 'Quietpane does not know where that program is registered') }
             $scope = if ($Op.Hive -eq 'HKCU') { 'User' } else { 'Machine' }
@@ -958,6 +965,8 @@ function Get-QpActionOperations {
             'Service'         { New-QpOperation -Kind Service -Target $a.Name -Item $Item }
             'Task'            { New-QpOperation -Kind Task -Target $a.Path -Name $a.Name -Item $Item }
             'Reg'             { New-QpOperation -Kind Reg -Target $a.Path -Name $a.Name -Item $Item }
+            'RegDelete'       { New-QpOperation -Kind Reg -Target $a.Path -Name $a.Name -Item $Item }
+            'WindowsFeature'  { New-QpOperation -Kind WindowsFeature -Target $a.Name -Item $Item }
             'Env'             { New-QpOperation -Kind Env -Target $a.Name -Item $Item }
             'Hosts'           { New-QpOperation -Kind Hosts -Target $script:HostsPath -Name $a.Tag -Item $Item }
             'VSCodeTelemetry' { New-QpOperation -Kind File -Target (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Code\User\settings.json') -Item $Item }
@@ -2854,6 +2863,7 @@ $script:UndoFields = @{
     Hosts           = [ordered]@{ Type = 'string'; Tag = 'string' }
     Recycled        = [ordered]@{ Type = 'string'; Path = 'string'; Items = 'int' }
     Appx            = [ordered]@{ Type = 'string'; Name = 'string' }
+    WindowsFeature  = [ordered]@{ Type = 'string'; Name = 'string'; WasEnabled = 'bool' }
 }
 $script:UndoTopFields = [ordered]@{
     SchemaVersion = 'int'; Scope = 'string'; OwnerSid = 'string'; RequesterSid = 'string?'; Created = 'string'
@@ -2873,16 +2883,20 @@ $script:ExtBlockKeys = @{
 # The tests register their own registry area here, from inside this module. Nothing outside the module
 # - no window, argument or file - can add to it.
 $script:TestRegRoots = @()
+# Likewise the optional Windows features the tests may name in a restore point. The tests never turn one
+# on or off; they only check what a restore point may and may not hold.
+$script:TestFeatureNames = @()
+$script:FeatureNamePattern = '\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z'
 $script:AllowedRegCache = $null
 
 function Get-QpAllowedRegTargets {
-    <# Every registry value a Quietpane catalog changes, as 'HIVE:\key|name'. Undo may put back these and no others. #>
+    <# Every registry value a Quietpane catalog changes or removes, as 'HIVE:\key|name'. Undo may put back these and no others. #>
     if ($script:AllowedRegCache) { return $script:AllowedRegCache }
     $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $items = @((Get-QpCatalog privacy).Items) + @(foreach ($v in (Get-QpCatalog vendors).Vendors) { @($v.Items) })
     foreach ($i in $items) {
         foreach ($a in @($i.Actions)) {
-            if ($a.Type -ne 'Reg') { continue }
+            if ($a.Type -notin 'Reg', 'RegDelete') { continue }
             $t = ConvertTo-QpRegTarget $a.Path
             if ($t) { [void]$set.Add($t.Path + '|' + $a.Name) }
         }
@@ -3081,6 +3095,10 @@ function Test-QpUndoEntry {
             if ([int64]$e.Items -lt 0) { return 'a note about the Recycle Bin has a negative count' }
         }
         'Appx' { if ($e.Name -notmatch '\A[A-Za-z0-9][A-Za-z0-9._-]{0,199}\z') { return 'an app name is not one Windows uses' } }
+        'WindowsFeature' {
+            $known = @(Get-QpCatalogActions 'WindowsFeature' | ForEach-Object { [string]$_.Name }) + @($script:TestFeatureNames)
+            if (-not (& $name $e.Name 128) -or $e.Name -notmatch $script:FeatureNamePattern -or $known -cnotcontains $e.Name) { return "it names an optional Windows feature Quietpane doesn't change ($($e.Name))" }
+        }
     }
     # What undoing it needs is worked out from its target, never read from the file.
     $op = ConvertTo-QpUndoOperation $e
@@ -3102,6 +3120,7 @@ function ConvertTo-QpUndoOperation($Entry) {
         'Task'            { return (New-QpOperation -Kind Task -Target $Entry.Path -Name $Entry.Name) }
         'Env'             { return (New-QpOperation -Kind Env -Target $Entry.Name) }
         'Hosts'           { return (New-QpOperation -Kind Hosts -Target $script:HostsPath -Name $Entry.Tag) }
+        'WindowsFeature'  { return (New-QpOperation -Kind WindowsFeature -Target $Entry.Name) }
         'FileRestore'     { return (New-QpOperation -Kind File -Target $Entry.Path) }
         'FileCreated'     { return (New-QpOperation -Kind File -Target $Entry.Path) }
     }
@@ -3401,6 +3420,17 @@ function Invoke-QpUndoEntry {
             Write-QpLog "$($e.Browser) can load $($e.Label) again the next time you open it" 'OK'
             return (New-QpOutcome $(if ($gone) { 'Changed' } else { 'Unchanged' }) $what)
         }
+        'WindowsFeature' {
+            $what = "optional Windows feature $($e.Name)"
+            $want = if ($e.WasEnabled) { 'Enabled' } else { 'Disabled' }
+            $now = Get-QpWindowsFeatureState $e.Name
+            if ($null -eq $now) { return (New-QpOutcome 'Unchanged' $what 'it is not on this PC any more') }
+            if ($now -eq $want) { Write-QpLog "$what is already $($want.ToLowerInvariant())" 'OK'; return (New-QpOutcome 'Unchanged' $what) }
+            $restart = Set-QpWindowsFeatureState -Name $e.Name -State $want
+            if ((Get-QpWindowsFeatureState $e.Name) -ne $want) { throw 'Windows kept it as it was' }
+            Write-QpLog ("$what is {0} again{1}" -f $want.ToLowerInvariant(), $(if ($restart) { '. It takes effect after a restart' } else { '' })) 'OK'
+            return (New-QpOutcome 'Changed' $what)
+        }
         'Env' {
             $what = "environment variable $($e.Name)"
             [Environment]::SetEnvironmentVariable($e.Name, $e.OldValue, 'Machine')
@@ -3588,6 +3618,106 @@ function Invoke-QpRegAction {
     return (New-QpOutcome 'Failed' $label 'Windows kept it as it was')
 }
 
+function Invoke-QpRegDeleteAction {
+    <#
+        Removes one registry value. What was there - its value and its type - is recorded first, so Undo
+        puts back exactly that. Only a value is ever removed, never a key.
+    #>
+    param($Action, [switch]$Preview)
+    $label = "$($Action.Path)\$($Action.Name)"
+    $cur = Get-QpRegValue -Path $Action.Path -Name $Action.Name
+    if (-not $cur.Exists) { Write-QpLog "$label is already not set" 'OK'; return (New-QpOutcome 'Unchanged' $label) }
+    if ($Preview) { Write-QpLog "Would remove $label (now $($cur.Value))" 'PREVIEW'; return }
+    $refused = Assert-QpOperation (New-QpOperation -Kind Reg -Target $Action.Path -Name $Action.Name)
+    if ($refused) { return $refused }
+    try {
+        $t = ConvertTo-QpRegTarget $Action.Path
+        if (-not $t) { throw "Not a registry place Quietpane writes: $($Action.Path)" }
+        # A value of a kind Undo could not write back is left alone rather than lost.
+        if ($script:RegKinds -cnotcontains [string]$cur.Kind) { throw 'it holds a kind of value Quietpane could not put back' }
+        $entry = @{ Type = 'Reg'; Path = $t.Path; Name = [string]$Action.Name; Existed = $true; Kind = [string]$cur.Kind; OldValue = (ConvertTo-QpUndoValue $cur.Value $cur.Kind) }
+        Assert-QpUndoEntry $entry
+        [void](Remove-QpRegistryValue -Path $t.Path -Name $Action.Name)
+    } catch {
+        Write-QpLog "Could not remove $label : $(Get-QpFailureReason $_.Exception)" 'ERROR'
+        return (New-QpOutcome 'Failed' $label $_.Exception.Message)
+    }
+    if ((Get-QpRegValue -Path $Action.Path -Name $Action.Name).Exists) {
+        Write-QpLog "Windows kept $label as it was." 'WARN'
+        return (New-QpOutcome 'Failed' $label 'Windows kept it as it was')
+    }
+    Add-QpUndo $entry
+    Write-QpLog "$label removed" 'OK'
+    return (New-QpOutcome 'Changed' $label)
+}
+
+function Get-QpWindowsFeatureState {
+    <#
+        Whether an optional part of Windows is on: 'Enabled' or 'Disabled' (a change waiting for a restart
+        counts as what it will be), $null when this Windows has no such feature, or 'Unknown' when it can't
+        be read. Windows' own servicing answers only with administrator rights; without them Windows'
+        management records are asked instead.
+    #>
+    param([Parameter(Mandatory)][string]$Name)
+    if ($Name -notmatch $script:FeatureNamePattern) { return $null }
+    if (Test-QpAdmin) {
+        try {
+            $f = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop
+            if ($f) { if ([string]$f.State -like 'Enable*') { return 'Enabled' } else { return 'Disabled' } }
+        } catch { }
+    }
+    $cim = $null
+    # The name was checked above, so it cannot carry a quote into the filter.
+    try { $cim = @(Get-CimInstance -ClassName Win32_OptionalFeature -Filter ("Name='{0}'" -f $Name) -ErrorAction Stop)[0] } catch { return 'Unknown' }
+    if (-not $cim) { return $null }
+    switch ([int]$cim.InstallState) { 1 { return 'Enabled' } 2 { return 'Disabled' } 3 { return 'Disabled' } }
+    return 'Unknown'
+}
+
+function Set-QpWindowsFeatureState {
+    <#
+        Turns one optional part of Windows on or off with Windows' own servicing. Turning one on is told
+        never to ask Windows Update for files (-LimitAccess), so Quietpane still connects to nothing: a
+        feature whose files are not already on this PC fails and says so. Nothing restarts by itself.
+        Returns $true when a restart is needed; throws when Windows says no.
+    #>
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][ValidateSet('Enabled', 'Disabled')][string]$State)
+    if ($Name -notmatch $script:FeatureNamePattern) { throw "Not an optional Windows feature Quietpane changes: $Name" }
+    if ($State -eq 'Enabled') { $r = Enable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -LimitAccess -ErrorAction Stop }
+    else { $r = Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop }
+    return [bool]$r.RestartNeeded
+}
+
+function Invoke-QpWindowsFeatureAction {
+    param($Action, [switch]$Preview)
+    $what = "optional Windows feature $($Action.Name)"
+    if ([string]$Action.State -cnotin 'Enabled', 'Disabled') { return (New-QpOutcome 'Refused' $what 'the catalog does not say whether to turn it on or off') }
+    $want = [string]$Action.State
+    $word = if ($want -eq 'Enabled') { 'on' } else { 'off' }
+    $now = Get-QpWindowsFeatureState ([string]$Action.Name)
+    if ($null -eq $now) { Write-QpLog "$what is not on this PC - skipped" 'SKIP'; return (New-QpOutcome 'Unchanged' $what 'it is not on this PC') }
+    if ($now -eq $want) { Write-QpLog "$what is already $word" 'OK'; return (New-QpOutcome 'Unchanged' $what) }
+    if ($Preview) { Write-QpLog "Would turn $word $what. It takes effect after a restart." 'PREVIEW'; return }
+    $refused = Assert-QpOperation (New-QpOperation -Kind WindowsFeature -Target $Action.Name)
+    if ($refused) { return $refused }
+    if ($now -eq 'Unknown') { Write-QpLog "Could not tell whether $what is on, so it was left alone" 'WARN'; return (New-QpOutcome 'Failed' $what 'Windows would not say whether it is on') }
+    $entry = @{ Type = 'WindowsFeature'; Name = [string]$Action.Name; WasEnabled = ($now -eq 'Enabled') }
+    try {
+        Assert-QpUndoEntry $entry
+        $restart = Set-QpWindowsFeatureState -Name $Action.Name -State $want
+    } catch {
+        Write-QpLog "Could not turn $word $what : $(Get-QpFailureReason $_.Exception)" 'WARN'
+        return (New-QpOutcome 'Failed' $what $_.Exception.Message)
+    }
+    if ((Get-QpWindowsFeatureState ([string]$Action.Name)) -ne $want) {
+        Write-QpLog "Windows kept $what as it was." 'WARN'
+        return (New-QpOutcome 'Failed' $what 'Windows kept it as it was')
+    }
+    Add-QpUndo $entry
+    Write-QpLog ("Turned $word $what{0}" -f $(if ($restart) { '. It takes effect after a restart' } else { '' })) 'OK'
+    return (New-QpOutcome 'Changed' $what)
+}
+
 function Invoke-QpEnvAction {
     param($Action, [switch]$Preview)
     $what = "environment variable $($Action.Name)"
@@ -3660,6 +3790,8 @@ function Invoke-QpAction {
         'Service'         { return (Invoke-QpServiceAction -Action $Action -Preview:$Preview) }
         'Task'            { return (Invoke-QpTaskAction -Action $Action -Preview:$Preview) }
         'Reg'             { return (Invoke-QpRegAction -Action $Action -Preview:$Preview) }
+        'RegDelete'       { return (Invoke-QpRegDeleteAction -Action $Action -Preview:$Preview) }
+        'WindowsFeature'  { return (Invoke-QpWindowsFeatureAction -Action $Action -Preview:$Preview) }
         'Env'             { return (Invoke-QpEnvAction -Action $Action -Preview:$Preview) }
         'Hosts'           { return (Add-QpHostsBlock -HostNames $Action.Hosts -Tag $Action.Tag -Preview:$Preview) }
         'VSCodeTelemetry' { return (Invoke-QpVSCodeTelemetry -Preview:$Preview) }
@@ -3691,6 +3823,13 @@ function Test-QpActionApplied {
             $cur = Get-QpRegValue -Path $Action.Path -Name $Action.Name
             return ($cur.Exists -and ("$($cur.Value)" -eq "$($Action.Value)"))
         }
+        'RegDelete' { return (-not (Get-QpRegValue -Path $Action.Path -Name $Action.Name).Exists) }
+        'WindowsFeature' {
+            $s = Get-QpWindowsFeatureState ([string]$Action.Name)
+            if ($null -eq $s) { return $null }
+            if ($s -eq 'Unknown') { return 'Unknown' }
+            return ($s -eq [string]$Action.State)
+        }
         'Env' { return ([Environment]::GetEnvironmentVariable($Action.Name, 'Machine') -eq $Action.Value) }
         'Hosts' {
             $lines = @(Get-Content -Path $script:HostsPath -ErrorAction SilentlyContinue)
@@ -3721,35 +3860,138 @@ function Get-QpItemStatus {
     return 'NotApplied'
 }
 
-function Get-QpPrivacyStatus {
+$script:WindowsBuild = $null
+function Get-QpWindowsBuild {
+    <# This Windows' build number (26100, say), asked once. 0 when Windows won't say - and then no item is ruled out by its build. #>
+    if ($null -eq $script:WindowsBuild) {
+        $b = 0
+        try { $b = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuild -ErrorAction Stop).CurrentBuild } catch { }
+        $script:WindowsBuild = $b
+    }
+    return $script:WindowsBuild
+}
+
+function Test-QpItemOnThisBuild {
+    <#
+        Whether a catalog item is made for this version of Windows: MinBuild and MaxBuild, both optional and
+        both inclusive. An item outside them is "not on this PC" - shown that way, and never changed.
+    #>
+    param($Item, [int]$Build = -1)
+    if ($Build -lt 0) { $Build = Get-QpWindowsBuild }
+    if ($Build -le 0) { return $true }
+    if ($Item.MinBuild -and $Build -lt [int]$Item.MinBuild) { return $false }
+    if ($Item.MaxBuild -and $Build -gt [int]$Item.MaxBuild) { return $false }
+    return $true
+}
+
+function Get-QpChoiceConflicts {
+    <#
+        Items that answer the same either/or question (the same Choice, such as where the taskbar sits) can't
+        all be true at once. Returns each such question a selection answers more than once.
+    #>
+    param([object[]]$Items)
+    $seen = [ordered]@{}
+    foreach ($i in @($Items | Where-Object { $_ -and $_.Choice })) {
+        $c = [string]$i.Choice
+        if (-not $seen.Contains($c)) { $seen[$c] = New-Object System.Collections.ArrayList }
+        [void]$seen[$c].Add([string]$i.Id)
+    }
+    @(foreach ($c in $seen.Keys) { if ($seen[$c].Count -gt 1) { [pscustomobject]@{ Choice = $c; Ids = @($seen[$c]) } } })
+}
+
+function Get-QpCatalogStatus {
     # Returns a hashtable Id -> 'Applied' | 'Partial' | 'NotApplied' | 'NotApplicable' | 'NeedsAdmin'
+    param([object[]]$Items)
     $result = @{}
-    foreach ($item in (Get-QpCatalog privacy).Items) { $result[$item.Id] = Get-QpItemStatus $item.Actions }
+    foreach ($item in @($Items | Where-Object { $_ })) {
+        $result[$item.Id] = if (Test-QpItemOnThisBuild $item) { Get-QpItemStatus $item.Actions } else { 'NotApplicable' }
+    }
     return $result
 }
 
-function Invoke-QpPrivacy {
-    param([string[]]$Ids, [switch]$Preview)
-    $items = @((Get-QpCatalog privacy).Items | Where-Object { $Ids -contains $_.Id })
+function Get-QpPrivacyStatus { return (Get-QpCatalogStatus @((Get-QpCatalog privacy).Items)) }
+
+function Invoke-QpCatalogItems {
+    <#
+        Makes (or previews) the chosen items of one catalog as one batch, in one restore point. Two answers
+        to the same either/or question are refused before anything is looked at; an item not made for this
+        version of Windows is skipped. The summary also says whether Explorer needs starting afresh to show
+        what changed (ExplorerRestart); restarting it is left to whoever asked.
+    #>
+    param([object[]]$Catalog, [string[]]$Ids, [string]$PointName = 'changes', [switch]$Preview)
+    $items = @($Catalog | Where-Object { $_ -and $Ids -contains $_.Id })
     if ($items.Count -eq 0) { Write-QpLog 'Nothing selected.' 'WARN'; return }
     $top = Enter-QpBatch
     try {
-        if (-not $Preview) {
+        $clash = @(Get-QpChoiceConflicts $items)
+        if ($clash.Count) {
+            foreach ($c in $clash) {
+                $what = ($c.Ids -join ', ')
+                Write-QpLog "Not done: $what - only one of these can be chosen at a time." 'WARN'
+                [void](New-QpOutcome 'Refused' $what 'only one of these can be chosen at a time')
+            }
+            Write-QpLog 'Nothing was changed.' 'WARN'
+            if ($top) { Get-QpOutcomeSummary }
+            return
+        }
+        foreach ($item in @($items | Where-Object { -not (Test-QpItemOnThisBuild $_) })) {
+            Write-QpLog "$($item.Title) - not on this version of Windows, skipped" 'SKIP'
+            [void](New-QpOutcome 'Unchanged' $item.Title 'it is not on this version of Windows')
+        }
+        $items = @($items | Where-Object { Test-QpItemOnThisBuild $_ })
+        if (-not $Preview -and $items.Count) {
             # The whole batch is checked before its first change; each change checks itself again.
             $ops = @(foreach ($item in $items) { Get-QpActionOperations $item.Actions -Item $item.Id })
             if (-not (Invoke-QpPreflight $ops)) { if ($top) { Get-QpOutcomeSummary }; return }
         }
-        $own = (-not $Preview) -and (-not $script:Session)   # join an existing restore point (one-click) if there is one
-        if ($Preview) { Write-QpLog 'PREVIEW - nothing will be changed.' 'STEP' } elseif ($own) { Start-QpSession 'privacy' }
+        $explorer = $false
+        $own = (-not $Preview) -and (-not $script:Session) -and $items.Count   # join an existing restore point (one-click) if there is one
+        if ($Preview) { Write-QpLog 'PREVIEW - nothing will be changed.' 'STEP' } elseif ($own) { Start-QpSession $PointName }
         try {
             foreach ($item in $items) {
                 Write-QpLog $item.Title 'STEP'
+                $before = $script:Outcomes.Count
                 foreach ($a in $item.Actions) { $null = Invoke-QpAction -Action $a -Preview:$Preview }
+                if ($item.RestartsExplorer -and @($script:Outcomes | Select-Object -Skip $before | Where-Object { $_.Result -eq 'Changed' }).Count) { $explorer = $true }
             }
         } finally { if ($own) { Stop-QpSession } }
         if ($Preview) { Write-QpLog 'Preview finished. Nothing was changed.' 'OK' }
-        elseif ($top) { Get-QpOutcomeSummary }
+        elseif ($top) { Get-QpOutcomeSummary | Add-Member -NotePropertyName ExplorerRestart -NotePropertyValue $explorer -PassThru }
     } finally { Exit-QpBatch }
+}
+
+function Invoke-QpPrivacy {
+    param([string[]]$Ids, [switch]$Preview)
+    Invoke-QpCatalogItems -Catalog @((Get-QpCatalog privacy).Items) -Ids $Ids -PointName 'privacy' -Preview:$Preview
+}
+
+function Get-QpExplorerProcesses {
+    <# Explorer as this account runs it in this sign-in - never another account's, never another session's. #>
+    $sid = Get-QpTokenSid
+    $session = (Get-Process -Id $PID).SessionId
+    @(Get-CimInstance -ClassName Win32_Process -Filter "Name='explorer.exe'" -ErrorAction SilentlyContinue | Where-Object {
+        $_.SessionId -eq $session -and ((Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid -eq $sid)
+    })
+}
+
+function Restart-QpExplorer {
+    <#
+        Starts Explorer afresh so taskbar, Start and File Explorer changes show without signing out. Open
+        File Explorer windows close, so the window asks first. Windows starts the shell again by itself;
+        Quietpane starts it only from an ordinary window, because an Explorer started by a window with
+        administrator rights would have them too. $true when Explorer is running again.
+    #>
+    $mine = @(Get-QpExplorerProcesses)
+    if (-not $mine.Count) { Write-QpLog 'Explorer is not running for you, so there was nothing to restart.' 'SKIP'; return $false }
+    $old = @($mine | ForEach-Object { [int]$_.ProcessId })
+    foreach ($id in $old) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 250
+        if (@(Get-QpExplorerProcesses | Where-Object { $old -notcontains [int]$_.ProcessId }).Count) { Write-QpLog 'Explorer restarted.' 'OK'; return $true }
+    }
+    if (-not (Test-QpAdmin)) { Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe'); Write-QpLog 'Explorer started again.' 'OK'; return $true }
+    Write-QpLog 'Explorer did not start again by itself. Sign out and back in to see the changes.' 'WARN'
+    return $false
 }
 
 #endregion

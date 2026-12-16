@@ -7,10 +7,18 @@
 #   Short       a few plain words shown under it (keep any side effect here)
 #   Description the full explanation, shown when you point at the item (be honest about side effects)
 #   Recommended $true = ticked by "Select recommended"
+#   MinBuild    optional: the first Windows build the item is for (22000 = Windows 11). Outside MinBuild and
+#   MaxBuild    MaxBuild (both included) the item shows as [not on this PC] and is never changed.
+#   Choice      optional: items with the same Choice answer one either/or question (where the taskbar
+#               sits, say), so only one of them can be picked at a time.
+#   RestartsExplorer  optional: $true when the change only shows once Explorer starts afresh.
 #   Actions     list of changes. Types:
 #                 Service  Name, StartType (Disabled | Manual | Automatic)
 #                 Task     Path, Name (wildcards allowed) - tasks are DISABLED, never deleted
 #                 Reg      Path, Name, Value, Kind (DWord default | String)
+#                 RegDelete  Path, Name - removes one value (never a key); Undo puts back what was there
+#                 WindowsFeature  Name, State (Enabled | Disabled) - an optional part of Windows; never
+#                          downloads anything, and takes effect after a restart
 #                 Env      Name, Value (machine-wide environment variable)
 #                 VSCodeTelemetry  (no parameters)
 # Every action is recorded in a restore point and can be undone from the Undo tab.
