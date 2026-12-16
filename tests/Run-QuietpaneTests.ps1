@@ -2806,7 +2806,8 @@ Test-Case 'unknown, missing, wrong-typed, duplicated or oddly spelled fields ref
     $p = New-UserPoint 'strict' @($goodReg); $j = [IO.File]::ReadAllText((Join-Path $p 'state.json')); [IO.File]::WriteAllText((Join-Path $p 'state.json'), ($j -replace '"SchemaVersion":\s*2', '"SchemaVersion": 2.0'))
     $ok += Test-PointRefused $p 'wrong type'
     $e = $goodReg.Clone(); $e.Remove('Kind'); $ok += Test-PointRefused (New-UserPoint 'strict' @($e)) 'missing Kind'
-    $ok += Test-PointRefused (New-UserPoint 'strict' @($goodReg) @{ SchemaVersion = 3 }) "form Quietpane doesn't read"
+    # 3 is a real form now (a point made for another account), so 4 is the one Quietpane doesn't know.
+    $ok += Test-PointRefused (New-UserPoint 'strict' @($goodReg) @{ SchemaVersion = 4 }) "form Quietpane doesn't read"
     $p = New-UserPoint 'strict' @($goodReg); $j = [IO.File]::ReadAllText((Join-Path $p 'state.json')); [IO.File]::WriteAllText((Join-Path $p 'state.json'), ($j -replace '"Name":\s*"strict"', '"Name": "strict", "Name": "other"'))
     $ok += Test-PointRefused $p 'same field twice'
     $p = New-UserPoint 'strict' @($goodReg); $j = [IO.File]::ReadAllText((Join-Path $p 'state.json')); [IO.File]::WriteAllText((Join-Path $p 'state.json'), ($j -replace '"Outcome"', '"outcome"'))
@@ -3798,14 +3799,15 @@ Test-Case 'the command line makes what it is told in one restore point, and -Und
 }
 Test-Case 'without admin rights, a run that needs them changes nothing at all - the command line never asks for them' {
     Reset-CustomTestArea
-    $since = (Get-Date).AddSeconds(-1)
+    # The restore points there before, by name: the test just before this one made one a moment ago.
+    $before = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
     Use-QpAs $false $tokenSid
     try {
         $code = Invoke-TestCommandLine @{ Apply = 't.cli,t.machine' } $cliPrivacy $cliCustomize
         $mine = (Get-QpRegValue -Path $feKey -Name 'Cli').Exists
     } finally { Reset-QpAs; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
-    $code -eq 1 -and -not $mine -and -not (Get-QpRegValue -Path 'HKLM:\SOFTWARE\QuietpaneTest' -Name 'Cli').Exists -and
-        @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since }).Count -eq 0
+    $new = @(Get-ChildItem (Get-QpUserStorePath 'restore') -Directory -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Name })
+    $code -eq 1 -and -not $mine -and -not (Get-QpRegValue -Path 'HKLM:\SOFTWARE\QuietpaneTest' -Name 'Cli').Exists -and $new.Count -eq 0
 }
 Test-Case 'an id it doesn''t have, two answers to one question, or a bad file: nothing is done, and it says so' {
     Reset-CustomTestArea
@@ -3833,7 +3835,9 @@ Test-Case 'Quietpane.ps1 runs -Apply without a window, says what it would do, an
     $unknownCode = $LASTEXITCODE
     $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Apply priv.feedback -Tab privacy 2>&1
     $mixedCode = $LASTEXITCODE
-    $pvCode -eq 0 -and $out -match 'Preview finished\. Nothing was changed\.' -and $unknownCode -eq 2 -and $mixedCode -eq 2
+    $good = $pvCode -eq 0 -and $out -match 'Preview finished\. Nothing was changed\.' -and $unknownCode -eq 2 -and $mixedCode -eq 2
+    if (-not $good) { Write-Host ("        codes: preview {0}, unknown {1}, mixed {2}; preview said:`n{3}" -f $pvCode, $unknownCode, $mixedCode, (($out -split "`n" | Select-Object -Last 12) -join "`n")) }
+    $good
 }
 # Another account's settings, from an admin shell: a made-up list of profiles under Quietpane's test key,
 # and settings files of the tests' own, so no real account on this PC is ever touched.
