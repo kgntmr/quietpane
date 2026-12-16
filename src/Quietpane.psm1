@@ -131,7 +131,7 @@ function Test-QpAdmin {
 $script:CatalogCache = @{}
 function Get-QpCatalog {
     <# A catalog file, parsed once and remembered. It is read again only if the file itself changes. #>
-    param([ValidateSet('privacy', 'apps', 'cleanup', 'vendors', 'threats', 'startup', 'network', 'extensions')][string]$Name)
+    param([ValidateSet('privacy', 'customize', 'apps', 'cleanup', 'vendors', 'threats', 'startup', 'network', 'extensions')][string]$Name)
     $path = Join-Path $script:CatalogRoot "$Name.psd1"
     $stamp = (Get-Item -LiteralPath $path).LastWriteTimeUtc.Ticks
     $hit = $script:CatalogCache[$Name]
@@ -970,6 +970,7 @@ function Get-QpActionOperations {
             'Env'             { New-QpOperation -Kind Env -Target $a.Name -Item $Item }
             'Hosts'           { New-QpOperation -Kind Hosts -Target $script:HostsPath -Name $a.Tag -Item $Item }
             'VSCodeTelemetry' { New-QpOperation -Kind File -Target (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Code\User\settings.json') -Item $Item }
+            'StartPins'       { New-QpOperation -Kind File -Target (Get-QpStartPinsPath (Get-QpTokenSid)) -Item $Item }
             default           { New-QpOperation -Kind ('Unknown ' + $a.Type) -Item $Item }
         }
     }
@@ -2893,7 +2894,7 @@ function Get-QpAllowedRegTargets {
     <# Every registry value a Quietpane catalog changes or removes, as 'HIVE:\key|name'. Undo may put back these and no others. #>
     if ($script:AllowedRegCache) { return $script:AllowedRegCache }
     $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    $items = @((Get-QpCatalog privacy).Items) + @(foreach ($v in (Get-QpCatalog vendors).Vendors) { @($v.Items) })
+    $items = Get-QpChangeCatalogItems
     foreach ($i in $items) {
         foreach ($a in @($i.Actions)) {
             if ($a.Type -notin 'Reg', 'RegDelete') { continue }
@@ -2905,8 +2906,13 @@ function Get-QpAllowedRegTargets {
     return $set
 }
 
+function Get-QpChangeCatalogItems {
+    <# Every catalog item that changes Windows settings: privacy, Personalize and the PC makers' tools. #>
+    @((Get-QpCatalog privacy).Items) + @((Get-QpCatalog customize).Items) + @(foreach ($v in (Get-QpCatalog vendors).Vendors) { @($v.Items) })
+}
+
 function Get-QpCatalogActions([string]$Type) {
-    $items = @((Get-QpCatalog privacy).Items) + @(foreach ($v in (Get-QpCatalog vendors).Vendors) { @($v.Items) })
+    $items = Get-QpChangeCatalogItems
     foreach ($i in $items) { foreach ($a in @($i.Actions)) { if ($a.Type -eq $Type) { $a } } }
 }
 
@@ -2945,6 +2951,20 @@ function Get-QpVsCodeSettingsPath([string]$Sid) {
             $appData = Join-Path ([Environment]::ExpandEnvironmentVariables([string]$p)) 'AppData\Roaming'
         }
         return (Join-Path $appData 'Code\User\settings.json')
+    } catch { return $null }
+}
+
+function Get-QpStartPinsPath([string]$Sid) {
+    <# The Start layout file (start2.bin) of the account with this SID, found from Windows - never from a restore point. #>
+    if ($Sid -notmatch '\AS-1-[0-9-]{3,180}\z') { return $null }
+    try {
+        if ($Sid -eq (Get-QpTokenSid)) { $local = [Environment]::GetFolderPath('LocalApplicationData') }
+        else {
+            $p = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Sid" -Name ProfileImagePath -ErrorAction Stop).ProfileImagePath
+            $local = Join-Path ([Environment]::ExpandEnvironmentVariables([string]$p)) 'AppData\Local'
+        }
+        if (-not $local) { return $null }
+        return (Join-Path $local $script:StartPinsRelative)
     } catch { return $null }
 }
 
@@ -3084,10 +3104,13 @@ function Test-QpUndoEntry {
             if ($null -ne $e.OldValue -and $e.OldValue.Length -gt 32767) { return 'an environment variable is overlong' }
         }
         { $_ -in 'FileRestore', 'FileCreated' } {
-            $want = Get-QpVsCodeSettingsPath $OwnerSid
             $got = Get-QpCanonicalPath $e.Path
-            if (-not $want -or -not $got -or $got -ine $want) { return "it names a file Quietpane doesn't change ($($e.Path))" }
-            if ($type -eq 'FileRestore' -and $e.Backup -notmatch '\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z') { return 'its backup is not a file inside the restore point' }
+            $backup = $null
+            foreach ($f in @(@{ Path = (Get-QpVsCodeSettingsPath $OwnerSid); Backup = 'vscode-settings.json.bak' }, @{ Path = (Get-QpStartPinsPath $OwnerSid); Backup = $script:StartPinsBackup })) {
+                if ($f.Path -and $got -and $got -ieq $f.Path) { $backup = $f.Backup }
+            }
+            if (-not $backup) { return "it names a file Quietpane doesn't change ($($e.Path))" }
+            if ($type -eq 'FileRestore' -and $e.Backup -cne $backup) { return 'its backup is not a file inside the restore point' }
         }
         'Hosts' { if ($e.Tag -notmatch '\AQuietpane-[A-Za-z0-9]{1,40}\z') { return "it names hosts lines Quietpane didn't write ($($e.Tag))" } }
         'Recycled' {
@@ -3787,6 +3810,55 @@ function Invoke-QpVSCodeTelemetry {
     return (New-QpOutcome 'Changed' $what)
 }
 
+$script:StartPinsRelative = 'Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState\start2.bin'
+$script:StartPinsBackup = 'start2.bin.bak'
+$script:StartPinsTemplate = Join-Path $script:AssetsRoot 'start\start2.bin'
+
+function Test-QpStartPinsCleared([string]$File) {
+    <# Whether this layout file is the blank one Quietpane ships. Start rewrites the file once it reads it, so this is true only until then. #>
+    if (-not [IO.File]::Exists($File) -or -not [IO.File]::Exists($script:StartPinsTemplate)) { return $false }
+    return ((Get-FileHash -LiteralPath $File).Hash -eq (Get-FileHash -LiteralPath $script:StartPinsTemplate).Hash)
+}
+
+function Invoke-QpStartPinsAction {
+    <#
+        Replaces this account's Start layout with the blank one in assets\start\start2.bin (from Win11Debloat),
+        so Start has nothing pinned. The layout that was there is copied into the restore point first, and
+        Undo copies it back. Start reads the file when Explorer starts afresh.
+    #>
+    param([switch]$Preview)
+    $what = 'apps pinned to Start'
+    $file = Get-QpStartPinsPath (Get-QpTokenSid)
+    if (-not $file -or -not (Test-Path -LiteralPath (Split-Path $file -Parent) -PathType Container)) {
+        Write-QpLog 'This Windows keeps no Start layout file - skipped' 'SKIP'; return (New-QpOutcome 'Unchanged' $what 'this Start has no layout file')
+    }
+    if (-not [IO.File]::Exists($script:StartPinsTemplate)) { return (New-QpOutcome 'Failed' $what 'the blank Start layout is missing from Quietpane''s folder') }
+    if (Test-QpStartPinsCleared $file) { Write-QpLog 'Start already has nothing pinned' 'OK'; return (New-QpOutcome 'Unchanged' $what) }
+    $existed = [IO.File]::Exists($file)
+    if ($Preview) { Write-QpLog "Would replace $file with the blank Start layout (yours is kept for Undo)" 'PREVIEW'; return }
+    $refused = Assert-QpOperation (New-QpOperation -Kind File -Target $file)
+    if ($refused) { return $refused }
+    try {
+        if (-not (Test-QpReparseFree $file)) { throw 'the layout file is behind a link' }
+        if ($existed) {
+            $entry = @{ Type = 'FileRestore'; Path = $file; Backup = $script:StartPinsBackup }
+            Assert-QpUndoEntry $entry
+            Copy-Item -LiteralPath $file -Destination (Join-Path $script:Session.Path $entry.Backup) -Force -ErrorAction Stop
+        } else {
+            $entry = @{ Type = 'FileCreated'; Path = $file }
+            Assert-QpUndoEntry $entry
+        }
+        Copy-Item -LiteralPath $script:StartPinsTemplate -Destination $file -Force -ErrorAction Stop
+    } catch {
+        Write-QpLog "Could not change the Start layout: $(Get-QpFailureReason $_.Exception)" 'WARN'
+        return (New-QpOutcome 'Failed' $what $_.Exception.Message)
+    }
+    if (-not (Test-QpStartPinsCleared $file)) { return (New-QpOutcome 'Failed' $what 'the layout did not stick') }
+    Add-QpUndo $entry
+    Write-QpLog 'Start layout replaced with a blank one; it shows once Explorer starts afresh' 'OK'
+    return (New-QpOutcome 'Changed' $what)
+}
+
 function Invoke-QpAction {
     param($Action, [switch]$Preview)
     switch ($Action.Type) {
@@ -3798,6 +3870,7 @@ function Invoke-QpAction {
         'Env'             { return (Invoke-QpEnvAction -Action $Action -Preview:$Preview) }
         'Hosts'           { return (Add-QpHostsBlock -HostNames $Action.Hosts -Tag $Action.Tag -Preview:$Preview) }
         'VSCodeTelemetry' { return (Invoke-QpVSCodeTelemetry -Preview:$Preview) }
+        'StartPins'       { return (Invoke-QpStartPinsAction -Preview:$Preview) }
     }
     Write-QpLog "Unknown action type '$($Action.Type)'" 'WARN'
     return (New-QpOutcome 'Refused' "$($Action.Type)" 'Quietpane does not make changes of that kind')
@@ -3844,6 +3917,11 @@ function Test-QpActionApplied {
             if (-not (Test-Path (Join-Path $appData 'Code'))) { return $null }
             if (-not (Test-Path $file)) { return $false }
             return ((Get-Content -LiteralPath $file -Raw) -match '"telemetry\.telemetryLevel"\s*:\s*"off"')
+        }
+        'StartPins' {
+            $file = Get-QpStartPinsPath (Get-QpTokenSid)
+            if (-not $file -or -not (Test-Path -LiteralPath (Split-Path $file -Parent) -PathType Container)) { return $null }
+            return (Test-QpStartPinsCleared $file)
         }
     }
     return $null
@@ -3966,6 +4044,13 @@ function Invoke-QpCatalogItems {
 function Invoke-QpPrivacy {
     param([string[]]$Ids, [switch]$Preview)
     Invoke-QpCatalogItems -Catalog @((Get-QpCatalog privacy).Items) -Ids $Ids -PointName 'privacy' -Preview:$Preview
+}
+
+function Get-QpCustomizeStatus { return (Get-QpCatalogStatus @((Get-QpCatalog customize).Items)) }
+
+function Invoke-QpCustomize {
+    param([string[]]$Ids, [switch]$Preview)
+    Invoke-QpCatalogItems -Catalog @((Get-QpCatalog customize).Items) -Ids $Ids -PointName 'personalize' -Preview:$Preview
 }
 
 function Get-QpExplorerProcesses {
@@ -5811,7 +5896,7 @@ $script:AppUserModelId = 'KomodoWorks.Quietpane'
 $script:InstallRoot = Join-Path $(if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }) 'Quietpane'
 $script:SignInTaskName = 'Quietpane (KomodoWorks)'
 # What the copy is made of: the app and the documents its About tab shows. Tests and build tools stay behind.
-$script:AppFileNames = @('Quietpane.ps1', 'Start Quietpane.cmd', 'Safety scan only.cmd', 'README.md', 'PRIVACY.md', 'TERMS.md', 'SECURITY.md', 'LICENSE')
+$script:AppFileNames = @('Quietpane.ps1', 'Start Quietpane.cmd', 'Safety scan only.cmd', 'README.md', 'PRIVACY.md', 'TERMS.md', 'SECURITY.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md')
 $script:AppFolderNames = @('src', 'assets')
 $script:ShortcutSource = @'
 using System;
@@ -9218,7 +9303,7 @@ Export-ModuleMember -Function Get-QpInfo, Set-QpLogSink, Write-QpLog, Test-QpAdm
     Update-QpSessionAlerts, Get-QpReliability, New-QpSessionReportHtml, Save-QpSessionReport, Get-QpSessionBands,
     Get-QpBatteryHealth, Get-QpDriveHealth, Get-QpWindowsVersion, Get-QpQuietSnapshot, Update-QpQuietNote, Invoke-QpPutBack,
     Get-QpRestorePoints, Invoke-QpUndo,
-    Get-QpPrivacyStatus, Invoke-QpPrivacy,
+    Get-QpPrivacyStatus, Invoke-QpPrivacy, Get-QpCustomizeStatus, Invoke-QpCustomize,
     Get-QpBloatApps, Invoke-QpRemoveApps, Get-QpInstalledPrograms, Get-QpInstalledApplications, Invoke-QpUninstallApplication,
     Get-QpStartupItems, Invoke-QpStartup, Set-QpStartupApproved, Get-QpStartupAdvice,
     Get-QpSignInTime, Get-QpBootRecord, Get-QpSignInCost, Format-QpSignInCost,

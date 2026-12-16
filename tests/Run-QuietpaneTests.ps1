@@ -2031,7 +2031,7 @@ Test-Case 'every privacy setting has a plain title and a short line, with the fu
     $longTitles = @($items | Where-Object { @("$($_.Title)" -split '\s+').Count -gt 9 })
     $longShorts = @($items | Where-Object { @("$($_.Short)" -split '\s+').Count -gt 12 })
     $jargon = @($items | Where-Object { $_.Title -match '(?i)DiagTrack|group-policy|CEIP|registry|policy value' })
-    $items.Count -eq 32 -and @($items | Where-Object { -not $_.Short }).Count -eq 0 -and
+    $items.Count -eq 36 -and @($items | Where-Object { -not $_.Short }).Count -eq 0 -and
     @($items | Where-Object { -not $_.Description }).Count -eq 0 -and
     $longTitles.Count -eq 0 -and $longShorts.Count -eq 0 -and $jargon.Count -eq 0
 }
@@ -2501,7 +2501,7 @@ Test-Case 'every privacy setting is classified by its own changes, and the count
         $p = Get-QpItemPolicy @(Get-QpActionOperations $i.Actions -Item $i.Id)
         $k = "$($p.Scope)/$($p.Privilege)"; if (-not $by[$k]) { $by[$k] = @() }; $by[$k] += $i.Id
     }
-    @($by['User/User']).Count -eq 10 -and @($by['Machine/Admin']).Count -eq 17 -and @($by['Mixed/Admin']).Count -eq 3 -and @($by['User/Admin']).Count -eq 2 -and
+    @($by['User/User']).Count -eq 11 -and @($by['Machine/Admin']).Count -eq 20 -and @($by['Mixed/Admin']).Count -eq 3 -and @($by['User/Admin']).Count -eq 2 -and
     ($by['User/Admin'] -contains 'app.office') -and ($by['User/Admin'] -contains 'priv.tailored') -and ($by['User/User'] -contains 'app.vscode') -and
     ($by['Mixed/Admin'] -contains 'ads.tips') -and ($by['Machine/Admin'] -contains 'tel.diagtrack')
 }
@@ -3506,6 +3506,7 @@ Test-Case 'a value a catalog removes is one Undo may put back; a value no catalo
     try {
         [IO.File]::WriteAllText((Join-Path $dir 'privacy.psd1'), "@{ Items = @( @{ Id = 't.del'; Title = 'Remove it'; Actions = @( @{ Type = 'RegDelete'; Path = 'HKCU:\Software\Microsoft\QuietpaneDeleteTest'; Name = 'Gone' } ) } ) }")
         [IO.File]::Copy((Join-Path $root 'src\catalog\vendors.psd1'), (Join-Path $dir 'vendors.psd1'))
+        [IO.File]::Copy((Join-Path $root 'src\catalog\customize.psd1'), (Join-Path $dir 'customize.psd1'))
         $x = & $mod { param($d)
             $wasRoot = $script:CatalogRoot; $wasCache = $script:CatalogCache
             try {
@@ -3603,6 +3604,114 @@ Test-Case 'a restore point may turn back only the optional features a catalog ch
         $mine = Test-PointRefused (New-UserPoint 'feature' @($fe)) "doesn't belong among your own settings"
     } finally { & $mod { $script:TestFeatureNames = @() } }
     $unknown -match "doesn't change" -and $known -eq '' -and $oddWhy -match "doesn't change" -and $extraWhy -match "field Quietpane doesn't write" -and $mine
+}
+
+Section 'Personalize: the settings ported from Win11Debloat, and clearing Start (3.0)'
+$custom = @((Get-QpCatalog customize).Items)
+Test-Case 'every Personalize setting has a plain title, a short line and the full text, under its own heading' {
+    $prefix = @{ 'Taskbar' = 'tb.'; 'Start & Search' = 'start.'; 'File Explorer' = 'fe.'; 'Appearance' = 'look.'; 'Multitasking' = 'multi.'
+        'System' = 'sys.'; 'Gaming' = 'game.'; 'AI & Copilot' = 'ai.'; 'Windows Update' = 'wu.'; 'Optional features' = 'feat.' }
+    $kinds = 'Reg', 'RegDelete', 'Service', 'WindowsFeature', 'StartPins'
+    $ids = @($custom | ForEach-Object { $_.Id }) + @((Get-QpCatalog privacy).Items | ForEach-Object { $_.Id })
+    $bad = @($custom | Where-Object {
+        @("$($_.Title)" -split '\s+').Count -gt 9 -or @("$($_.Short)" -split '\s+').Count -gt 12 -or -not $_.Description -or
+        $_.Title -match '(?i)DiagTrack|group-policy|CEIP|registry|policy value' -or -not $prefix.ContainsKey($_.Group) -or
+        -not $_.Id.StartsWith($prefix[$_.Group]) -or @($_.Actions).Count -eq 0 -or @($_.Actions | Where-Object { $kinds -notcontains $_.Type }).Count -or
+        ($_.MinBuild -and $_.MaxBuild -and [int]$_.MinBuild -gt [int]$_.MaxBuild)
+    } | ForEach-Object { $_.Id })
+    $lonely = @($custom | Where-Object { $_.Choice } | Group-Object Choice | Where-Object Count -lt 2 | ForEach-Object Name)
+    $custom.Count -eq 76 -and $bad.Count -eq 0 -and $lonely.Count -eq 0 -and @($ids | Group-Object | Where-Object Count -gt 1).Count -eq 0
+}
+Test-Case 'no setting is offered twice: what one item changes, no other item changes, outside an either/or question' {
+    # Privacy, Personalize and the PC makers' tools together. Only the answers to one either/or question
+    # (where File Explorer opens, say) may set the same value. The one pair that predates Personalize -
+    # Intel's reporting service, in Privacy and under Intel's own tools - is left as it was.
+    $seen = @{}
+    $all = @(foreach ($i in (Get-QpCatalog privacy).Items) { [pscustomobject]@{ Item = $i; From = 'privacy' } }) +
+        @(foreach ($i in $custom) { [pscustomobject]@{ Item = $i; From = 'customize' } }) +
+        @(foreach ($v in (Get-QpCatalog vendors).Vendors) { foreach ($i in @($v.Items)) { [pscustomobject]@{ Item = $i; From = 'vendors' } } })
+    foreach ($x in $all) {
+        foreach ($a in @($x.Item.Actions)) {
+            $k = switch ($a.Type) { { $_ -in 'Reg', 'RegDelete' } { 'reg|' + $a.Path + '|' + $a.Name } 'Service' { 'svc|' + $a.Name } 'WindowsFeature' { 'feat|' + $a.Name } 'Task' { 'task|' + $a.Path + $a.Name } default { $null } }
+            if (-not $k) { continue }
+            $k = $k.ToLowerInvariant()
+            if (-not $seen[$k]) { $seen[$k] = @() }
+            $seen[$k] += [pscustomobject]@{ Id = $x.Item.Id; Choice = $x.Item.Choice; From = $x.From }
+        }
+    }
+    $twice = @(foreach ($k in $seen.Keys) {
+        $who = @($seen[$k] | Sort-Object Id -Unique)
+        if ($who.Count -lt 2) { continue }
+        $choices = @($who | ForEach-Object { [string]$_.Choice } | Sort-Object -Unique)
+        if ($choices.Count -eq 1 -and $choices[0]) { continue }
+        if (@($who | Where-Object { $_.From -eq 'customize' }).Count -eq 0 -and $k -eq 'svc|dptftcs') { continue }
+        $k + ' ' + (@($who | ForEach-Object Id) -join ',')
+    })
+    if ($twice.Count) { throw ('offered twice: ' + ($twice -join '; ')) }
+    $true
+}
+Test-Case 'Windows Update offers only the two agreed changes, unticked; nothing switches off updates, drivers or encryption' {
+    $wu = @($custom | Where-Object Group -eq 'Windows Update')
+    $names = @($custom + @((Get-QpCatalog privacy).Items) | ForEach-Object { $_.Actions } | ForEach-Object { [string]$_.Name })
+    $banned = 'ExcludeWUDriversInQualityUpdate', 'SearchOrderConfig', 'PreventDeviceEncryption', 'NoAutoUpdate', 'DisableWindowsUpdateAccess', 'wuauserv', 'UsoSvc', 'BITS', 'WaaSMedicSvc'
+    (@($wu | ForEach-Object Id) -join ',') -eq 'wu.notfirst,wu.norestart' -and @($wu | Where-Object Recommended).Count -eq 0 -and
+        ($wu | Where-Object Id -eq 'wu.norestart').Short -match '^Warning:' -and @($names | Where-Object { $banned -contains $_ }).Count -eq 0
+}
+Test-Case 'every Personalize change is one Quietpane may make, Undo may put back, and the status can tell' {
+    $allowed = & $mod { , (Get-QpAllowedRegTargets) }
+    $features = @(& $mod { Get-QpCatalogActions 'WindowsFeature' } | ForEach-Object { [string]$_.Name })
+    $refused = @(); $notUndoable = @()
+    foreach ($i in $custom) {
+        foreach ($op in @(Get-QpActionOperations $i.Actions -Item $i.Id)) { if ((Get-QpOperationPolicy $op).Refused) { $refused += $i.Id } }
+        foreach ($a in @($i.Actions)) {
+            if ($a.Type -in 'Reg', 'RegDelete' -and -not $allowed.Contains((ConvertTo-QpRegTarget $a.Path).Path + '|' + $a.Name)) { $notUndoable += $i.Id }
+            if ($a.Type -eq 'WindowsFeature' -and $features -cnotcontains $a.Name) { $notUndoable += $i.Id }
+        }
+    }
+    $status = Get-QpCustomizeStatus
+    $refused.Count -eq 0 -and $notUndoable.Count -eq 0 -and @($custom | Where-Object { -not $status.ContainsKey($_.Id) }).Count -eq 0 -and
+        @($status.Values | Where-Object { $_ -notin 'Applied', 'Partial', 'NotApplied', 'NotApplicable', 'NeedsAdmin' }).Count -eq 0
+}
+Test-Case 'clearing Start keeps your layout in the restore point, Undo puts it back, and the blank layout is the published one' {
+    # Against a layout file of the test's own in Temp: the real Start of this PC is never touched.
+    $dir = Join-Path $env:TEMP ('qp-pins-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][IO.Directory]::CreateDirectory($dir)
+    $file = Join-Path $dir 'start2.bin'
+    [IO.File]::WriteAllBytes($file, [byte[]](1, 2, 3, 4, 5))
+    $x = $null
+    try {
+        $x = & $mod { param($f)
+            $orig = ${function:Get-QpStartPinsPath}
+            $full = Get-QpCanonicalPath $f
+            Set-Item function:script:Get-QpStartPinsPath ([scriptblock]::Create("param([string]`$Sid) '$($full.Replace("'", "''"))'"))
+            try {
+                Start-QpSession 'pins-test'
+                $p = $script:Session.Path
+                try {
+                    $pv = Invoke-QpStartPinsAction -Preview
+                    $untouched = [IO.File]::ReadAllBytes($full).Length -eq 5
+                    $first = Invoke-QpStartPinsAction
+                    $again = Invoke-QpStartPinsAction
+                    $applied = Test-QpActionApplied @{ Type = 'StartPins' }
+                } finally { Stop-QpSession }
+                $kept = [IO.File]::Exists((Join-Path $p 'start2.bin.bak'))
+                $wrongBackup = Test-QpUndoEntry -Entry (ConvertFrom-QpStrictJson -Text (@{ Type = 'FileRestore'; Path = $full; Backup = 'vscode-settings.json.bak' } | ConvertTo-Json -Compress) -MaxBytes 1MB) -Scope 'User' -OwnerSid (Get-QpTokenSid)
+                $otherFile = Test-QpUndoEntry -Entry (ConvertFrom-QpStrictJson -Text (@{ Type = 'FileRestore'; Path = (Join-Path (Split-Path $full -Parent) 'other.bin'); Backup = 'start2.bin.bak' } | ConvertTo-Json -Compress) -MaxBytes 1MB) -Scope 'User' -OwnerSid (Get-QpTokenSid)
+                $undo = @(Invoke-QpUndo -Path $p)[-1]
+                [pscustomobject]@{
+                    Path = $p; Preview = $null -eq $pv; Untouched = $untouched; First = $first.Result; Again = $again.Result; Applied = $applied
+                    Kept = $kept; WrongBackup = [bool]$wrongBackup; OtherFile = [bool]$otherFile; UndoFailed = $undo.Failed
+                    Back = (@([IO.File]::ReadAllBytes($full)) -join ',') -eq '1,2,3,4,5'
+                    Published = (Get-FileHash -LiteralPath $script:StartPinsTemplate).Hash -eq '2378A237691508B6BFE78AAE3B8C54D626F230D00BFC888213868C02EC81EE65'
+                }
+            } finally { Set-Item function:script:Get-QpStartPinsPath $orig }
+        } $file
+        $x.Preview -and $x.Untouched -and $x.First -eq 'Changed' -and $x.Again -eq 'Unchanged' -and $x.Applied -is [bool] -and $x.Applied -and
+            $x.Kept -and $x.WrongBackup -and $x.OtherFile -and $x.UndoFailed -eq 0 -and $x.Back -and $x.Published
+    } finally {
+        if ($x -and $x.Path -and (Test-Path $x.Path)) { Remove-Item -LiteralPath $x.Path -Recurse -Force }   # the test's own restore point
+        [IO.Directory]::Delete($dir, $true)
+    }
 }
 
 Section 'The tests themselves leave your real Quietpane folders alone'
