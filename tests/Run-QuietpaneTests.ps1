@@ -3995,21 +3995,27 @@ Test-Case 'for another account and for new accounts: their own settings file cha
         foreach ($who in @(@{ Folder = 'Alice'; Args = @{ ForAccount = $acctSid }; Account = $acctSid }, @{ Folder = 'Default'; Args = @{ NewUsers = $true }; Account = 'Default' })) {
             New-TestHive (Join-Path $acctRoot $who.Folder)
             $hive = Join-Path $acctRoot "$($who.Folder)\NTUSER.DAT"
-            $since = (Get-Date).AddSeconds(-1)
+            # The points there before, by name: the pass before this one made one a moment ago.
+            $before = @(Get-ChildItem (Get-QpMachineStorePath 'points') -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
             $a = @{ Apply = 't.cli,t.left' } + $who.Args
             Use-QpAs $true $tokenSid
             try {
                 $code = Invoke-TestCommandLine $a $cliPrivacy $cliCustomize
                 $mine = (Get-QpRegValue -Path $feKey -Name 'Cli').Exists
                 $made = (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Cli') -eq 1 -and (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Align') -eq 0
-                $point = @(Get-ChildItem (Get-QpMachineStorePath 'points') -Directory | Where-Object { $_.CreationTime -ge $since -and $_.Name -match 'command-line' })[0]
+                $point = @(Get-ChildItem (Get-QpMachineStorePath 'points') -Directory | Where-Object { $before -notcontains $_.Name -and $_.Name -match 'command-line' })[0]
                 $state = if ($point) { ConvertFrom-QpStrictJson -Text ([IO.File]::ReadAllText((Join-Path $point.FullName 'state.json'))) } else { $null }
                 $undo = Invoke-TestCommandLine @{ Undo = $true } $cliPrivacy $cliCustomize
                 $back = $null -eq (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Cli') -and $null -eq (Read-TestHiveValue $hive 'Software\QuietpaneTest\Custom' 'Align')
             } finally { Reset-QpAs }
             $loaded = @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -like 'Quietpane-*' }).Count
-            $results += ($code -eq 0 -and -not $mine -and $made -and $state -and $state['SchemaVersion'] -eq 3 -and $state['ForAccount'] -ceq $who.Account -and
+            $ok = ($code -eq 0 -and -not $mine -and $made -and $state -and $state['SchemaVersion'] -eq 3 -and $state['ForAccount'] -ceq $who.Account -and
                 $undo -eq 0 -and $back -and $loaded -eq 0)
+            if (-not $ok) {
+                Write-Host ("      {0}: code {1}, this shell's {2}, made {3}, point '{4}', schema {5}, account {6}, undo {7}, back {8}, still loaded {9}" -f
+                    $who.Folder, $code, $mine, $made, $(if ($point) { $point.Name }), $(if ($state) { $state['SchemaVersion'] }), $(if ($state) { $state['ForAccount'] }), $undo, $back, $loaded)
+            }
+            $results += $ok
         }
     } finally { Remove-TestAccounts; [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\QuietpaneTest\Custom', $false) }
     ($results -join ',') -eq 'True,True'
