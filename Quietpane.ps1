@@ -466,11 +466,281 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- Windows' own tick boxes, round buttons, lists and scroll bars are drawn in fixed light colours, which
+         turn into white squares and white-on-white text in the dark. These draw them from the theme instead. -->
     <Style TargetType="CheckBox">
       <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Padding" Value="2,0,0,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Grid Background="Transparent">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Border x:Name="Box" Width="18" Height="18" CornerRadius="4" BorderThickness="1.5" SnapsToDevicePixels="True"
+                      BorderBrush="{DynamicResource Qp_8C9694}" Background="{DynamicResource Qp_FFFDF8}"
+                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                <Grid>
+                  <Path x:Name="Tick" Data="M 3,7.5 L 6.5,11 L 12,4" Stroke="{DynamicResource Qp_accent_text}" StrokeThickness="2"
+                        StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+                  <Rectangle x:Name="Dash" Width="8" Height="2" RadiusX="1" RadiusY="1" Fill="{DynamicResource Qp_accent_text}" Visibility="Collapsed"/>
+                </Grid>
+              </Border>
+              <ContentPresenter Grid.Column="1" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Qp_4B5B5C}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="{x:Null}">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Dash" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Padding" Value="4,0,0,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Grid Background="Transparent">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid Width="18" Height="18" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                <Ellipse x:Name="Ring" StrokeThickness="1.5" Stroke="{DynamicResource Qp_8C9694}" Fill="{DynamicResource Qp_FFFDF8}"/>
+                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{DynamicResource Qp_accent_text}" Visibility="Collapsed"/>
+              </Grid>
+              <ContentPresenter Grid.Column="1" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Qp_4B5B5C}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Ring" Property="Fill" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Qp_accent_fill}"/>
+                <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="Expander">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Expander">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+              <DockPanel>
+                <ToggleButton x:Name="HeaderSite" DockPanel.Dock="Top" Cursor="Hand" FocusVisualStyle="{StaticResource FocusRing}"
+                              IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                              Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="{TemplateBinding Foreground}">
+                  <ToggleButton.Template>
+                    <ControlTemplate TargetType="ToggleButton">
+                      <Grid Background="Transparent" Margin="0,2">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="Chevron" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                   VerticalAlignment="Center" HorizontalAlignment="Left" Margin="2,0,0,0" Foreground="{DynamicResource Qp_4B5B5C}"/>
+                        <ContentPresenter Grid.Column="1" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chevron" Property="Text" Value="&#xE70D;"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource Qp_117A68}"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" Margin="{TemplateBinding Padding}" Focusable="False"
+                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsExpanded" Value="True"><Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ListBox">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Background" Value="{DynamicResource Qp_FFFDF8}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Qp_E6DFCC}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="2"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBox">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ScrollViewer Focusable="False"><ItemsPresenter/></ScrollViewer>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInset}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Grid Margin="0,1">
+              <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                <ContentPresenter VerticalAlignment="Center"/>
+              </Border>
+              <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Background="{DynamicResource Qp_accent_fill}" Visibility="Collapsed"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_EFE7D3}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_E6DCC3}"/>
+                <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Background" Value="{DynamicResource Qp_FFFDF8}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Qp_E6DFCC}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="10,5,32,5"/>
+      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton Focusable="False" ClickMode="Press" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" SnapsToDevicePixels="True">
+                      <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" HorizontalAlignment="Right"
+                                 VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource Qp_4B5B5C}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_EFE7D3}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
+              <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade"
+                     IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                <Border Margin="0,2,0,0" Padding="2" CornerRadius="4" BorderThickness="1" Background="{DynamicResource Qp_FFFDF8}" BorderBrush="{DynamicResource Qp_E6DFCC}"
+                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                  <ScrollViewer><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="Bd" Background="Transparent" CornerRadius="3" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_E6DCC3}"/></Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource Qp_EFE7D3}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource Qp_0F1B1C}"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource Qp_0F1B1C}"/>
+    </Style>
+    <!-- Thin scroll bars, as in Windows 11: a rounded thumb and nothing else. -->
+    <Style x:Key="QpScrollPage" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="IsTabStop" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="QpScrollThumb" TargetType="Thumb">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Border x:Name="T" CornerRadius="3" Background="{DynamicResource Qp_8C9694}"/>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="T" Property="Background" Value="{DynamicResource Qp_66706F}"/></Trigger>
+              <Trigger Property="IsDragging" Value="True"><Setter TargetName="T" Property="Background" Value="{DynamicResource Qp_4B5B5C}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="MinWidth" Value="0"/>
+      <Setter Property="Width" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Border Background="{TemplateBinding Background}" Padding="3,2">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource QpScrollPage}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource QpScrollPage}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource QpScrollThumb}"/></Track.Thumb>
+              </Track>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="MinHeight" Value="0"/>
+          <Setter Property="Height" Value="12"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Border Background="{TemplateBinding Background}" Padding="2,3">
+                  <Track x:Name="PART_Track">
+                    <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource QpScrollPage}" Command="ScrollBar.PageLeftCommand"/></Track.DecreaseRepeatButton>
+                    <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource QpScrollPage}" Command="ScrollBar.PageRightCommand"/></Track.IncreaseRepeatButton>
+                    <Track.Thumb><Thumb Style="{StaticResource QpScrollThumb}"/></Track.Thumb>
+                  </Track>
+                </Border>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
     </Style>
 
     <!-- An on/off switch. Only for a setting that takes effect the moment it is flipped; a list you tick
@@ -6245,6 +6515,14 @@ function Test-Badge {
     return ($drawn -and $null -eq $window.TaskbarItemInfo.Overlay -and $window.Title -eq 'Quietpane - by KomodoWorks')
 }
 
+function Get-PageExpanders($Element) {
+    <# Every section on a page, those inside other sections too, open or closed. #>
+    foreach ($c in [System.Windows.LogicalTreeHelper]::GetChildren($Element)) {
+        if ($c -is [System.Windows.Controls.Expander]) { $c }
+        if ($c -is [System.Windows.DependencyObject]) { Get-PageExpanders $c }
+    }
+}
+
 function Save-WindowPicture([string]$Path) {
     <# The window as it is now, laid out at its own size and saved as a PNG. Nothing is shown on screen. #>
     Update-TabIcons $window.Width
@@ -6270,7 +6548,7 @@ if ($SelfTest) {
         # state (read-only, as the snapshot does), and every control checked for a name in both.
         Update-FromState (& $script:ReadState)
         [void][IO.Directory]::CreateDirectory($env:QP_PAGES)
-        $drawn = 0; $unnamed = @(); $menu = @()
+        $drawn = 0; $full = 0; $unnamed = @(); $menu = @()
         foreach ($t in 'Light', 'Dark') {
             Set-Theme $t
             for ($i = 0; $i -lt $ui.Tabs.Items.Count; $i++) {
@@ -6294,9 +6572,28 @@ if ($SelfTest) {
             Set-NavOpen $false
             $menu += ('{0}: closed {1}, open {2}, page moved {3}' -f $t, $(if ($w0 -le 64) { 'icons only' } else { "$w0 wide" }),
                 $(if ($w1 -gt $w0 -and $names -eq $ui.Tabs.Items.Count) { 'every name' } else { "$names names" }), ([math]::Abs($x1 - $x0) -ge 0.5))
+            # Every page once more at its full length with every section open, so nothing below the fold or
+            # inside a closed section goes unchecked. The window is made as tall as the page, then put back.
+            $h0 = $window.Height
+            for ($i = 0; $i -lt $ui.Tabs.Items.Count; $i++) {
+                $ui.Tabs.SelectedIndex = $i
+                Update-Buttons
+                $sv = $ui.Tabs.SelectedItem.Content
+                $opened = @(Get-PageExpanders $sv.Content | Where-Object { -not $_.IsExpanded })
+                foreach ($ex in $opened) { $ex.IsExpanded = $true }
+                $size = [System.Windows.Size]::new([double]$window.Width, [double]$h0 - 40)
+                $window.Content.Measure($size); $window.Content.Arrange([System.Windows.Rect]::new($size)); $window.Content.UpdateLayout()
+                $window.Height = [math]::Min($h0 + [math]::Max(0, $sv.ExtentHeight - $sv.ViewportHeight) + 8, 16000)
+                $file = Join-Path $env:QP_PAGES ('{0}-full-{1:D2}-{2}.png' -f $t.ToLowerInvariant(), $i, [string]$ui.Tabs.SelectedItem.Tag)
+                Save-WindowPicture $file
+                if ((Get-Item -LiteralPath $file).Length -gt 1000) { $full++ }
+                foreach ($ex in $opened) { $ex.IsExpanded = $false }
+                $window.Height = $h0
+            }
         }
         Set-Theme 'Light'
         'pages: {0} of {1} drawn, unnamed controls: {2} {3}' -f $drawn, (2 * $ui.Tabs.Items.Count), $unnamed.Count, ($unnamed -join ',')
+        'full pages: {0} of {1} drawn' -f $full, (2 * $ui.Tabs.Items.Count)
         'menu: ' + ($menu -join '; ')
         return
     }

@@ -2466,7 +2466,7 @@ Test-Case 'every page draws, in the light and in the dark, and every control has
     finally { Remove-Item Env:\QP_PAGES -ErrorAction SilentlyContinue }
     $pictures = @(Get-ChildItem -LiteralPath $dir -Filter '*.png' -ErrorAction SilentlyContinue)
     if (-not $keep -and [IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
-    $good = $out -match 'pages: 20 of 20 drawn, unnamed controls: 0 ' -and $pictures.Count -eq 24 -and
+    $good = $out -match 'pages: 20 of 20 drawn, unnamed controls: 0 ' -and $out -match 'full pages: 20 of 20 drawn' -and $pictures.Count -eq 44 -and
         $out -match 'menu: Light: closed icons only, open every name, page moved False; Dark: closed icons only, open every name, page moved False'
     if (-not $good) { Write-Host ('        ' + (($out -split "`n" | Select-Object -Last 6) -join ' | ')) }
     $good
