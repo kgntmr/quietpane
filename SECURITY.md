@@ -78,7 +78,7 @@ Internal engineering reviews of security-sensitive releases, carried out by the 
 | Release | Review | Date |
 |---|---|---|
 | 2.1 | [Quietpane 2.1 Internal Security Engineering Review](docs/security/audits/2026-09-quietpane-2.1-security-audit.md) | September 2026 |
-| 3.0 (not yet released) | [Quietpane 3.0 Security Addendum](docs/security/audits/2026-12-quietpane-3.0-security-addendum.md): machine-wide settings, another account and new accounts, files of choices | December 2026 |
+| 3.0 | [Quietpane 3.0 Security Addendum](docs/security/audits/2026-12-quietpane-3.0-security-addendum.md): machine-wide settings, another account and new accounts, files of choices | December 2026 |
 
 ## Getting a genuine copy
 - The only official source is **[github.com/kgntmr/quietpane](https://github.com/kgntmr/quietpane)**, published by KomodoWorks ([komodoworks.com](https://www.komodoworks.com)).

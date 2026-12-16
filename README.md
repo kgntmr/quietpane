@@ -64,7 +64,7 @@ It never turns off Defender, SmartScreen, the firewall or Windows Update, collec
   </tr>
 </table>
 
-<sub>Screens from Quietpane 3.0, drawn by the automated Windows test run. Personalize, Debloat your Windows and the command line arrive with the 3.0 download; until then the download is the latest release shown above.</sub>
+<sub>Screens from Quietpane 3.0, drawn by the automated Windows test run.</sub>
 
 ## Learn more
 

@@ -56,7 +56,7 @@ With administrator rights:
 
 The skipped tests are named in the published output. They are not counted as passes.
 
-For the code in this repository now (3.0, not yet released), GitHub Actions runs the full suite with administrator rights on Windows for every change to the pull request. The latest run, on 16 December 2026: **402 passed, 0 failed, 3 skipped**.
+For Quietpane 3.0, GitHub Actions runs the full suite with administrator rights on Windows for every change to the pull request. The latest run, on 16 December 2026: **402 passed, 0 failed, 3 skipped**.
 
 You can read the actual results:
 
@@ -134,9 +134,9 @@ The older v2.1.0 ZIP was built on the maintainer's PC and uploaded manually, and
 
 Those are things we want to improve, not things we pretend are already solved.
 
-### The next version (3.0)
+### Quietpane 3.0
 
-The code in this repository is moving towards Quietpane 3.0. It brings in Win11Debloat's settings as Quietpane's own lists, a Personalize page, a command line, files of saved choices, and changes for another account or for new accounts from an admin shell. None of that is in the published v2.1.0 download.
+Quietpane 3.0 brings in Win11Debloat's settings as Quietpane's own lists, a Personalize page, a command line, files of saved choices, and changes for another account or for new accounts from an admin shell. None of that is in v2.3.1 or earlier downloads.
 
 What 3.0 adds is reviewed in the [3.0 Security Addendum](docs/security/audits/2026-12-quietpane-3.0-security-addendum.md). Its automated tests run with administrator rights on GitHub Actions. The checks it still needs on a real PC are listed there: the suite without administrator rights, a real second account, a real Sysprep, and turning Windows Subsystem for Linux and Windows Sandbox on and off on real hardware. Until they are done, they stay listed as outstanding.
 

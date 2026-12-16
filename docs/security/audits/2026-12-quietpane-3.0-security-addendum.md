@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Release** | Quietpane 3.0, **not yet released** (developed in pull request #20) |
+| **Release** | Quietpane 3.0.0 (developed in pull request #20) |
 | **Date** | December 2026 |
 | **Kind of review** | Internal security engineering addendum to the [2.1 review](2026-09-quietpane-2.1-security-audit.md), written by the project itself. It is **not** an independent audit, a certification or a penetration test. |
 | **Scope** | Only what 3.0 adds: Win11Debloat's settings ported into Quietpane's catalogs, the new machine-wide writes, two new kinds of change, another account and new accounts from an admin shell, the command line, and files of choices. Everything else stands as the 2.1 review describes it. |
