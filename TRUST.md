@@ -26,21 +26,21 @@ It can ask Microsoft Defender to scan or remove one of Defender's own detections
 
 ## The current download
 
-The current public release is **Quietpane v2.3.1**, published on 4 November 2026.
+The current public release is **Quietpane v3.0.0**, published on 17 December 2026.
 
 Source commit:
 
-`d10880cfe4c7d76f7cac902e56b59596e13bd06b`
+`dccfab608c6c77549e34dd22234cc535f26f1cdb`
 
 SHA256 of the published `Quietpane.zip`:
 
-`A53F9709F69F6B2ED87337275F089C7DD77F1C1476B778681B3F12205B7351E3`
+`93E3CEC9C84197324E5AE017F70589822BD6D0D7A0F7833A260E87245C20FC46`
 
-It was built from its version tag by GitHub Actions ([the run](https://github.com/kgntmr/quietpane/actions/runs/41933689999)), and its `PROVENANCE.txt` on the release page records the same commit and hash.
+It was built from its version tag by GitHub Actions ([the run](https://github.com/kgntmr/quietpane/actions/runs/50110518202)), and its `PROVENANCE.txt` on the release page records the same commit and hash.
 
 You can compare that hash with the ZIP you downloaded. [SECURITY.md](SECURITY.md#check-that-your-download-is-genuine) explains how.
 
-The code in the repository has moved on since that release, towards Quietpane 3.0 (see below). The version number above refers to the ZIP currently published on the Releases page.
+The version number above refers to the ZIP currently published on the Releases page.
 
 ## What the tests actually say
 
@@ -128,7 +128,7 @@ Do not turn off SmartScreen, Smart App Control or antivirus protection just to r
 
 ### The release ZIP
 
-Releases are now built by GitHub Actions from their version tag (v2.3.1 was) after the Windows checks pass. The workflow attaches the deterministic ZIP, its checksum and a provenance record to a draft release, and publishing it stays a human decision.
+Releases are now built by GitHub Actions from their version tag (v3.0.0 was) after the Windows checks pass. The workflow attaches the deterministic ZIP, its checksum and a provenance record to a draft release, and publishing it stays a human decision.
 
 The older v2.1.0 ZIP was built on the maintainer's PC and uploaded manually, and is not byte-for-byte reproducible from a fresh checkout because that build kept source timestamps in the archive. The current build script fixes entry order and metadata and checks that timestamps make no difference.
 
