@@ -822,7 +822,7 @@ if ($Theme) { $script:ActiveTheme = $Theme; $script:AppearanceChoice = $Theme } 
               </Border>
               <Border x:Name="NavPane" Grid.ColumnSpan="2" HorizontalAlignment="Left" Panel.ZIndex="1" Background="{DynamicResource Qp_FAF6EC}"
                       BorderBrush="{DynamicResource Qp_E6DFCC}" BorderThickness="0" CornerRadius="0,8,8,0" KeyboardNavigation.TabIndex="1">
-                <StackPanel x:Name="HeaderPanel" IsItemsHost="True" Margin="8,4,8,8" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                <StackPanel x:Name="HeaderPanel" IsItemsHost="True" Margin="8,4,8,8" VerticalAlignment="Top" Background="Transparent" KeyboardNavigation.DirectionalNavigation="Cycle"/>
               </Border>
             </Grid>
           </ControlTemplate>
@@ -1074,8 +1074,11 @@ function Initialize-NavPane {
     [void]$ui.Tabs.ApplyTemplate()
     $script:NavPane = $ui.Tabs.Template.FindName('NavPane', $ui.Tabs)
     if (-not $script:NavPane) { return }
-    $script:NavTimer.Add_Tick({ $script:NavTimer.Stop(); if ($script:NavPane.IsMouseOver) { Set-NavOpen $true } })
-    $script:NavPane.Add_MouseEnter({ $script:NavTimer.Start() })
+    # Only the icons open it, not the empty strip below them. Once open, it stays until the pointer leaves the pane.
+    $icons = $script:NavPane.Child
+    $script:NavTimer.Add_Tick({ $script:NavTimer.Stop(); if ($script:NavPane.Child.IsMouseOver) { Set-NavOpen $true } })
+    $icons.Add_MouseEnter({ $script:NavTimer.Start() })
+    $icons.Add_MouseLeave({ $script:NavTimer.Stop() })
     $script:NavPane.Add_MouseLeave({ $script:NavTimer.Stop(); Set-NavOpen $false })
     # Open for the keyboard only: a click on a page also moves the focus here, and that mustn't keep it open.
     $script:NavPane.Add_IsKeyboardFocusWithinChanged({
