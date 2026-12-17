@@ -19,8 +19,8 @@
   <img src="docs/images/dark-home.png" width="860" alt="Quietpane Home in dark mode: four cards for tracking, apps, space and adware, and the buttons Quiet my PC now, Check for adware and Debloat your Windows">
 </p>
 
-> [!WARNING]
-> **Use Quietpane at your own risk.** It changes Windows settings and can remove apps and files. Most changes can be undone from the **Undo** page, but keep your own backup of anything important. It is free and provided as is, without warranty ([Terms](TERMS.md)). So far, no one has reported data loss in this project's [issues](https://github.com/kgntmr/quietpane/issues).
+> [!NOTE]
+> Quietpane changes Windows settings and can remove apps and files. You can undo most changes from the **Undo** page, but it's still good to back up anything important. It's free and comes with no warranty ([Terms](TERMS.md)). No data loss has been [reported](https://github.com/kgntmr/quietpane/issues) so far.
 
 ## Get started
 
@@ -45,24 +45,9 @@ It never turns off Defender, SmartScreen, the firewall or Windows Update, collec
 
 ## A look around
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/dark-privacy.png" alt="Privacy page"><br><b>Privacy</b></td>
-    <td width="50%"><img src="docs/images/dark-personalize.png" alt="Personalize page"><br><b>Personalize</b></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/dark-apps.png" alt="Apps page"><br><b>Apps</b></td>
-    <td><img src="docs/images/dark-space.png" alt="Free up space page"><br><b>Free up space</b></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/dark-telemetry.png" alt="Telemetry page"><br><b>Telemetry</b></td>
-    <td><img src="docs/images/dark-scan.png" alt="Safety scan page"><br><b>Safety scan</b></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/dark-undo.png" alt="Undo page"><br><b>Undo</b></td>
-    <td><img src="docs/images/dark-settings.png" alt="Settings page"><br><b>Settings</b></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/carousel.gif" width="860" alt="Slideshow of Quietpane's pages: Privacy, Personalize, Apps, Free up space, Telemetry, Safety scan, Undo and Settings">
+</p>
 
 <sub>Screens from Quietpane 3.0, drawn by the automated Windows test run.</sub>
 
