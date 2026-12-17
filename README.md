@@ -49,7 +49,7 @@ It never turns off Defender, SmartScreen, the firewall or Windows Update, collec
   <img src="docs/images/carousel.gif" width="860" alt="Slideshow of Quietpane's pages: Privacy, Personalize, Apps, Free up space, Telemetry, Safety scan, Undo and Settings">
 </p>
 
-<sub>Screens from Quietpane 3.0, drawn by the automated Windows test run.</sub>
+<sub>Screens from Quietpane 3.0.1, drawn by the automated Windows test run.</sub>
 
 ## Learn more
 
