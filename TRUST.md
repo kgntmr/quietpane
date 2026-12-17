@@ -26,17 +26,17 @@ It can ask Microsoft Defender to scan or remove one of Defender's own detections
 
 ## The current download
 
-The current public release is **Quietpane v3.0.0**, published on 17 December 2026.
+The current public release is **Quietpane v3.0.1**, published on 17 December 2026.
 
 Source commit:
 
-`dccfab608c6c77549e34dd22234cc535f26f1cdb`
+`51d88d37251d3d0cfaf5f3bd2f51ecf9ad306679`
 
 SHA256 of the published `Quietpane.zip`:
 
-`93E3CEC9C84197324E5AE017F70589822BD6D0D7A0F7833A260E87245C20FC46`
+`DA688FA323285E94B0EF861D99A5565A83D382680F0F3F209DA8187360221EC6`
 
-It was built from its version tag by GitHub Actions ([the run](https://github.com/kgntmr/quietpane/actions/runs/50110518202)), and its `PROVENANCE.txt` on the release page records the same commit and hash.
+It was built from its version tag by GitHub Actions ([the run](https://github.com/kgntmr/quietpane/actions/runs/50131065705)), and its `PROVENANCE.txt` on the release page records the same commit and hash.
 
 You can compare that hash with the ZIP you downloaded. [SECURITY.md](SECURITY.md#check-that-your-download-is-genuine) explains how.
 
@@ -128,7 +128,7 @@ Do not turn off SmartScreen, Smart App Control or antivirus protection just to r
 
 ### The release ZIP
 
-Releases are now built by GitHub Actions from their version tag (v3.0.0 was) after the Windows checks pass. The workflow attaches the deterministic ZIP, its checksum and a provenance record to a draft release, and publishing it stays a human decision.
+Releases are now built by GitHub Actions from their version tag (v3.0.1 was) after the Windows checks pass. The workflow attaches the deterministic ZIP, its checksum and a provenance record to a draft release, and publishing it stays a human decision.
 
 The older v2.1.0 ZIP was built on the maintainer's PC and uploaded manually, and is not byte-for-byte reproducible from a fresh checkout because that build kept source timestamps in the archive. The current build script fixes entry order and metadata and checks that timestamps make no difference.
 
