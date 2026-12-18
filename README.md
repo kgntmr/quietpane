@@ -43,7 +43,9 @@ If that happens, open **PowerShell** and run this, replacing the path in quotes 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\PATH\TO\Quietpane\App files - no need to open\Quietpane.ps1"
 ```
 
-This skips the launcher. It may not work on every PC. The only other fix is to turn Smart App Control off in Windows Security, and Windows will not let you turn it back on later without resetting the PC.
+This skips the launcher. It may not work on every PC.
+
+**Last resort - turn Smart App Control off:** open **Windows Security** &rarr; **App & browser control** &rarr; **Smart App Control settings** &rarr; choose **Off**. Be aware that Windows will not let you turn it back on later without resetting the PC, so only do this if you are comfortable with that.
 
 ## What it does
 
