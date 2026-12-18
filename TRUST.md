@@ -120,11 +120,11 @@ Real-PC checks are still outstanding for:
 
 ### Code signing
 
-Quietpane is **not digitally signed yet**.
+Quietpane is **not digitally signed**, and there are no plans to sign it.
 
-Windows can therefore show **Unknown publisher**. Quietpane's September 2026 SignPath Foundation application was not approved at this stage because the project does not yet have enough external public-trust and visibility signals for the Foundation program. There is currently no active signing certificate.
+Windows can therefore show **Unknown publisher**, and Smart App Control can block the launcher on PCs that have it turned on. Quietpane's September 2026 SignPath Foundation application was not approved, and the project has decided not to pursue signing. Quietpane is open source, so anyone can read the code, and each release comes with a SHA256 file and a provenance record you can check.
 
-Do not turn off SmartScreen, Smart App Control or antivirus protection just to run Quietpane.
+Do not turn off SmartScreen or antivirus protection just to run Quietpane. Turning off Smart App Control is a last resort, explained in the README, and is your own choice to make.
 
 ### The release ZIP
 
@@ -152,7 +152,7 @@ The `main` branch is protected.
 
 Changes to it must go through a pull request. Force pushes and deleting `main` are blocked, and unresolved review conversations block merging.
 
-There is no bypass account in the branch rule.
+Repository administrators are not forced to follow the review requirement. The owner is the only maintainer, so he can merge a pull request without the required approving review, and has done so for his own pull requests once the checks passed. Each of those merges is the owner's own decision.
 
 Quietpane also has a GitHub Actions test workflow. It is configured to run on:
 
