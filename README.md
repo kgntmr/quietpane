@@ -34,6 +34,17 @@
 
 Quietpane isn't digitally signed yet, so Windows asks first: **More info &rarr; Run anyway**. It asks for admin rights only when a change needs them, and shows a shield on those buttons.
 
+### Windows says it's blocked, or nothing opens?
+Quietpane changes Windows settings: privacy options, pre-installed apps, startup programs and look-and-feel. It is not signed with a paid certificate, so **Smart App Control** (a Windows 11 protection that only allows signed apps) can stop the **Start Quietpane** launcher. It judges who signed a file, not what the app does.
+
+If that happens, open **PowerShell** and run this, replacing the path in quotes with where you unzipped Quietpane:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\PATH\TO\Quietpane\App files - no need to open\Quietpane.ps1"
+```
+
+This skips the launcher. It may not work on every PC. The only other fix is to turn Smart App Control off in Windows Security, and Windows will not let you turn it back on later without resetting the PC.
+
 ## What it does
 
 <table>
