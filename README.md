@@ -28,6 +28,10 @@
 2. Double-click **Start Quietpane**.
 3. Press **Quiet my PC now** - or tick what you want on any page and press **Apply**.
 
+> [!IMPORTANT]
+> ### A black Command Prompt window may flash up for a second. Don't worry - that's normal.
+> It is only the launcher starting Quietpane. It closes by itself, and then Quietpane's own window opens. Nothing is wrong, and nothing is being changed yet.
+
 Quietpane isn't digitally signed yet, so Windows asks first: **More info &rarr; Run anyway**. It asks for admin rights only when a change needs them, and shows a shield on those buttons.
 
 ## What it does
