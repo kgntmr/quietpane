@@ -122,7 +122,7 @@ Real-PC checks are still outstanding for:
 
 Quietpane is **not digitally signed**, and there are no plans to sign it.
 
-Windows can therefore show **Unknown publisher**, and Smart App Control can block the launcher on PCs that have it turned on. Quietpane's September 2026 SignPath Foundation application was not approved, and the project has decided not to pursue signing. Quietpane is open source, so anyone can read the code, and each release comes with a SHA256 file and a provenance record you can check.
+Windows can therefore show **Unknown publisher**, and Smart App Control can block the launcher on PCs that have it turned on. The project has decided not to sign it. Quietpane is open source, so anyone can read the code, and each release comes with a SHA256 file and a provenance record you can check.
 
 Do not turn off SmartScreen or antivirus protection just to run Quietpane. Turning off Smart App Control is a last resort, explained in the README, and is your own choice to make.
 

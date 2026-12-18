@@ -4138,6 +4138,12 @@ Test-Case 'this run left your real Quietpane folders exactly as they were (the m
     $changed.Count -eq 0
 }
 
+Section 'The published list of what Quietpane changes'
+Test-Case 'docs\WHAT-IT-CHANGES.md matches the catalogs (run tools\Update-WhatItChanges.ps1 if this fails)' {
+    $gen = Join-Path $root 'tools\Update-WhatItChanges.ps1'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $gen -Check | Out-Null
+    $LASTEXITCODE -eq 0
+}
 Section 'The checks a person has to do by hand'
 Test-Case 'the manual test pages are written down, including the AMTSO ones' {
     $doc = Join-Path $root 'docs\manual-checks.md'

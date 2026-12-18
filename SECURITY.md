@@ -108,15 +108,15 @@ Because it's all plain text, the strongest check isn't a scanner at all - it's r
 
 ## If your antivirus or Windows blocked it
 
-Quietpane is **not signed yet**, it can ask for administrator rights, and it changes the kind of settings adware also changes. That combination gets it stopped in three different ways, and each one means something different:
+Quietpane is **not signed**, it can ask for administrator rights, and it changes the kind of settings adware also changes. That combination gets it stopped in three different ways, and each one means something different:
 
 | What you see | What it means | What to do |
 |---|---|---|
 | **"Windows protected your PC"** (blue box) | SmartScreen hasn't seen enough people run an unsigned app yet. It isn't a detection. | **More info** > **Run anyway**, once you've checked the download (below). |
-| **"Smart App Control blocked..."**, or Quietpane says *"can't start on this PC yet"* | Windows 11 on this PC only runs signed apps. There is no way round it for an unsigned app, and there shouldn't be. | Quietpane cannot run there while it is unsigned. **Please don't turn Smart App Control off for Quietpane**: on many PCs it can't be turned back on without resetting Windows. If signed releases start later, the Releases page will say so. |
+| **"Smart App Control blocked..."**, or Quietpane says *"can't start on this PC yet"* | Smart App Control (Windows 11) blocks the Command Prompt (`cmd.exe`) that the **Start Quietpane** launcher opens, so Quietpane never starts. | Start it straight from PowerShell with the command in the [README](README.md#windows-says-its-blocked-or-nothing-opens), which skips `cmd.exe`. If that does not work, turning Smart App Control off is a last resort, and Windows will not let you turn it back on without resetting the PC. |
 | **Your antivirus quarantined or deleted it** | A heuristic - a rule about what files *do*, not a known threat. See [Scanning it yourself](#scanning-it-yourself). | Check the download, then report it to your antivirus as a false positive (below). |
 
-**Never add an exception or turn your protection off because of Quietpane.** If you can't run it with your protection on, don't weaken that protection for Quietpane. A future signed release would change some of these Windows trust checks, but there is no active signing certificate today.
+**Don't add an antivirus exception or turn SmartScreen or your antivirus off for Quietpane.** Check the download instead (below). Smart App Control is the one case where turning it off may be the only way to run Quietpane. That is your own choice, and it is explained in the README.
 
 **Check the download first.** Compare its SHA256 with the release page ([how](#check-that-your-download-is-genuine)); if you like, read the code ([Verify it yourself](docs/GUIDE.md#verify-it-yourself)).
 
@@ -132,4 +132,4 @@ Quietpane is **not signed yet**, it can ask for administrator rights, and it cha
 
 4. Keep a note of the vendor, the detection name and the reply. Code is never changed to hide from a scanner - if a detection points at something Quietpane genuinely does badly, that gets fixed openly.
 
-**Signing would improve publisher identity and Windows trust signals.** Quietpane currently has no signing certificate. Its September 2026 [SignPath Foundation](README.md#code-signing-policy) application was not approved at this stage because the project does not yet show enough external public-trust and visibility signals. Releases are now built from their version tag by GitHub Actions - v2.3.1 was, with its SHA256 and a provenance record attached - but there is still no functioning signing path.
+**About signing.** Quietpane is not signed, and there are no plans to sign it. It is open source, so anyone can read the code, and releases are built from their version tag by GitHub Actions with a SHA256 file and a provenance record attached.
