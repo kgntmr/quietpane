@@ -32,10 +32,10 @@
 > ### A black Command Prompt window may flash up for a second. Don't worry - that's normal.
 > It is only the launcher starting Quietpane. It closes by itself, and then Quietpane's own window opens. Nothing is wrong, and nothing is being changed yet.
 
-Quietpane isn't digitally signed yet, so Windows asks first: **More info &rarr; Run anyway**. It asks for admin rights only when a change needs them, and shows a shield on those buttons.
+Quietpane isn't digitally signed, so Windows asks first: **More info &rarr; Run anyway**. It asks for admin rights only when a change needs them, and shows a shield on those buttons.
 
 ### Windows says it's blocked, or nothing opens?
-Quietpane changes Windows settings: privacy options, pre-installed apps, startup programs and look-and-feel. It is not signed with a paid certificate, so **Smart App Control** (a Windows 11 protection that only allows signed apps) can stop the **Start Quietpane** launcher. It judges who signed a file, not what the app does.
+Quietpane changes Windows settings: privacy options, pre-installed apps, startup programs and look-and-feel. The **Start Quietpane** launcher opens a Command Prompt (`cmd.exe`) first, and **Smart App Control** (a Windows 11 protection) can block that step. Windows' own log shows it stopping `cmd.exe`, so Quietpane never gets to start. It is not a judgement of what Quietpane does.
 
 If that happens, open **PowerShell** and run this, replacing the path in quotes with where you unzipped Quietpane:
 
@@ -43,7 +43,7 @@ If that happens, open **PowerShell** and run this, replacing the path in quotes 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\PATH\TO\Quietpane\App files - no need to open\Quietpane.ps1"
 ```
 
-This skips the launcher. It may not work on every PC.
+This skips the launcher and `cmd.exe`. It may not work on every PC.
 
 **Last resort - turn Smart App Control off:** open **Windows Security** &rarr; **App & browser control** &rarr; **Smart App Control settings** &rarr; choose **Off**. Be aware that Windows will not let you turn it back on later without resetting the PC, so only do this if you are comfortable with that.
 
@@ -58,7 +58,7 @@ This skips the launcher. It may not work on every PC.
   <tr><td width="22%"><b>Undo</b></td><td>Every setting it changes is saved first, so you can put it back.</td></tr>
 </table>
 
-It never turns off Defender, SmartScreen, the firewall or Windows Update, collects nothing, and makes no network connections.
+It never turns off Defender, SmartScreen, the firewall or Windows Update, collects nothing, and makes no network connections. [Every setting it can change is listed here](docs/WHAT-IT-CHANGES.md).
 
 ## A look around
 
@@ -76,7 +76,7 @@ Debloat lists based on [Win11Debloat](https://github.com/Raphire/Win11Debloat) b
 
 ## Code Signing Policy
 
-Releases are **not signed** yet, so Windows shows "Unknown publisher". Quietpane's September 2026 [SignPath Foundation](https://signpath.org) application was not approved at this stage; the project may reapply after wider adoption. If signing starts, only files on this repository's [Releases](https://github.com/kgntmr/quietpane/releases) page will be official signed releases. Releases are built from their version tag by GitHub Actions, with a SHA256 file and a provenance record; publishing stays a human decision.
+Releases are **not signed**, and there are no plans to sign them, so Windows shows "Unknown publisher". Quietpane is open source: every line is in this repository for anyone to read and check. Only files on this repository's [Releases](https://github.com/kgntmr/quietpane/releases) page are official. Releases are built from their version tag by GitHub Actions, with a SHA256 file and a provenance record; publishing stays a human decision.
 
 | Role | Members |
 |---|---|
