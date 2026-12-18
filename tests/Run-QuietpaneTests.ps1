@@ -3474,6 +3474,41 @@ Test-Case 'installed applications are deduplicated and only verified uninstall r
         }
     }
 }
+Test-Case 'game launchers, their games and address-style uninstallers are never offered for removal' {
+    & $mod {
+        $oldPrograms = (Get-Item Function:Get-QpInstalledPrograms).ScriptBlock
+        try {
+            Set-Item Function:script:Get-QpInstalledPrograms {
+                @(
+                    [pscustomobject]@{ Name='Steam'; Publisher='Valve'; Version='1'; EstimatedSizeBytes=[int64]1; Hive='HKLM'; Key='s'; Uninstall='"C:\Program Files (x86)\Steam\uninstall.exe"'; Quiet=$false; InstallLocation='' },
+                    [pscustomobject]@{ Name='Epic Games Launcher'; Publisher='Epic'; Version='1'; EstimatedSizeBytes=[int64]1; Hive='HKLM'; Key='e'; Uninstall='MsiExec.exe /I{12345678-1234-1234-1234-123456789012}'; Quiet=$false; InstallLocation='' },
+                    [pscustomobject]@{ Name='Some Steam Game'; Publisher='Maker'; Version='1'; EstimatedSizeBytes=[int64]1; Hive='HKLM'; Key='g'; Uninstall='steam://uninstall/12345'; Quiet=$false; InstallLocation='' },
+                    [pscustomobject]@{ Name='Ordinary'; Publisher='Maker'; Version='1'; EstimatedSizeBytes=[int64]1; Hive='HKCU'; Key='o'; Uninstall='C:\Ordinary\unins000.exe'; Quiet=$false; InstallLocation='' }
+                )
+            }
+            Set-Item Function:script:Get-AppxPackage {
+                @([pscustomobject]@{ Name='Microsoft.GamingApp'; IsFramework=$false; IsResourcePackage=$false; PackageFamilyName='Microsoft.GamingApp_8wekyb3d8bbwe'; Publisher='CN=Microsoft'; Version='1'; PackageFullName='Microsoft.GamingApp_1_x64__8wekyb3d8bbwe' })
+            }
+            $apps = @(Get-QpInstalledApplications)
+            $by = @{}; foreach ($a in $apps) { $by[$a.Name] = $a }
+            $ok = $by['Steam'].Protected -and -not $by['Steam'].CanUninstall -and
+                  $by['Epic Games Launcher'].Protected -and -not $by['Epic Games Launcher'].CanUninstall -and
+                  $by['Some Steam Game'].Protected -and -not $by['Some Steam Game'].CanUninstall -and
+                  $by['Microsoft.GamingApp'].Protected -and -not $by['Microsoft.GamingApp'].CanUninstall -and
+                  -not $by['Ordinary'].Protected -and $by['Ordinary'].CanUninstall
+            # And the runner itself refuses an address-style uninstaller, without starting anything or waiting.
+            Set-Item Function:script:Get-QpInstalledPrograms {
+                @([pscustomobject]@{ Name='Some Steam Game'; Publisher='Maker'; Version='1'; EstimatedSizeBytes=[int64]1; Hive='HKLM'; Key='g'; Uninstall='steam://uninstall/12345'; Quiet=$false; InstallLocation='' })
+            }
+            $before = @(Get-Process -Name steam -ErrorAction SilentlyContinue).Count
+            $null = Invoke-QpRegisteredUninstall -Targets @([pscustomobject]@{ Name='Some Steam Game'; Hive='HKLM'; Key='g'; Uninstall='steam://uninstall/12345' }) -SkipPreflight
+            $ok -and (@(Get-Process -Name steam -ErrorAction SilentlyContinue).Count -eq $before)
+        } finally {
+            Set-Item Function:script:Get-QpInstalledPrograms $oldPrograms
+            Remove-Item Function:script:Get-AppxPackage -ErrorAction SilentlyContinue
+        }
+    }
+}
 Test-Case 'hibernation is never preselected and explains its admin and Fast Startup effects' {
     $h = Get-QpHibernationFinding
     $h.ActionType -eq 'Hibernation' -and $h.Privilege -eq 'Admin' -and -not $h.DefaultSelected -and $h.Description -match 'Hibernate' -and $h.Description -match 'Fast Startup'

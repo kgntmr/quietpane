@@ -23,7 +23,7 @@
       * No network requests, no telemetry, no data collection. Everything stays on this PC.
 #>
 
-$script:AppVersion  = '3.0.3'
+$script:AppVersion  = '3.0.4'
 $script:AppReleased = '2026-12-17'   # the day this version was published; bumped with the version
 $script:Brand       = @{ Name = 'KomodoWorks'; Url = 'https://www.komodoworks.com'; Email = 'info@komodoworks.com'; Repo = 'https://github.com/kgntmr/quietpane' }
 $script:AssetsRoot  = Join-Path (Split-Path $PSScriptRoot -Parent) 'assets'
@@ -46,6 +46,12 @@ $script:ComputerMaker = $null      # filled in once, when brand software is look
 $script:GpuNames = $null
 
 # Apps that are never removed, even if someone adds them to the catalog.
+# Game stores and launchers manage their own games and themselves. Quietpane leaves them, and anything they install, alone:
+# their uninstall runs through the launcher, not a program Quietpane can start and wait for.
+$script:GameClientPattern = '^(Steam|Epic Games Launcher|Epic Online Services|EA app|EA Desktop|Origin|Ubisoft Connect|Uplay|GOG GALAXY|Battle\.net|Rockstar Games Launcher|Riot Client|Jagex Launcher|Xbox|Gaming Services)\b'
+$script:GameStoreAppPattern = '^Microsoft\.(GamingApp|GamingServices|Xbox.*)$'
+# An uninstall "command" that is really a web-style address (steam://uninstall/..., for example) is opened by another program.
+$script:UriUninstallPattern = '^\s*"?[A-Za-z][A-Za-z0-9+.\-]+://'
 $script:ProtectedAppPattern = '^(Microsoft\.WindowsStore|Microsoft\.StorePurchaseApp|Microsoft\.DesktopAppInstaller|Microsoft\.SecHealthUI|Microsoft\.Windows\.Photos|Microsoft\.WindowsCamera|Microsoft\.WindowsCalculator|Microsoft\.WindowsNotepad|Microsoft\.Paint|Microsoft\.ScreenSketch|Microsoft\.WindowsTerminal|Microsoft\.Winget\.Source|Microsoft\.VCLibs.*|Microsoft\.NET\..*|Microsoft\.UI\.Xaml.*|Microsoft\.WindowsAppRuntime.*|MicrosoftCorporationII\.WinAppRuntime.*|Microsoft\.Services\.Store.*|Microsoft\..*Extension[s]?|Microsoft\.LanguageExperiencePack.*|NVIDIACorp\..*|RealtekSemiconductorCorp\..*|AppUp\.Intel.*|Microsoft\.MicrosoftEdge\.Stable|Microsoft\.MicrosoftEdgeDevToolsClient)$'
 
 #region ---------------------------------------------------------------- helpers
@@ -7230,26 +7236,27 @@ function Get-QpInstalledApplications {
     $desktop = @(Get-QpInstalledPrograms | Group-Object { ('{0}|{1}|{2}' -f $_.Name, $_.Publisher, $_.Version).ToLowerInvariant() } | ForEach-Object {
         $p = @($_.Group | Sort-Object @{ Expression = { [int64]$_.EstimatedSizeBytes }; Descending = $true }, @{ Expression = { [bool]$_.Uninstall }; Descending = $true })[0]
         $id = Get-QpStorageId 'desktop-app' ($p.Hive + '|' + $p.Key)
+        $managed = [bool]($p.Name -match $script:GameClientPattern -or [string]$p.Uninstall -match $script:UriUninstallPattern)
         [pscustomobject]@{
             Id = $id; Name = $p.Name; Title = $p.Name; Publisher = $p.Publisher; Version = $p.Version
             SizeBytes = [int64]$p.EstimatedSizeBytes; SizeKnown = [bool]($p.EstimatedSizeBytes -gt 0)
             Source = $(if ($p.Hive -eq 'HKLM') { 'Desktop app - everyone' } else { 'Desktop app - this account' })
             Kind = 'Desktop'; Key = $p.Key; Hive = $p.Hive; Command = $p.Uninstall
-            CanUninstall = [bool]$p.Uninstall; Protected = $false
-            Description = $(if ($p.EstimatedSizeBytes -gt 0) { "Windows reports $(Format-QpBytes $p.EstimatedSizeBytes)." } else { 'Windows does not report its installed size.' })
+            CanUninstall = ([bool]$p.Uninstall -and -not $managed); Protected = $managed
+            Description = $(if ($managed) { 'Installed and removed through a game store or launcher (Steam, Epic Games, Xbox and the like). Quietpane leaves it alone - remove it from that launcher.' } elseif ($p.EstimatedSizeBytes -gt 0) { "Windows reports $(Format-QpBytes $p.EstimatedSizeBytes)." } else { 'Windows does not report its installed size.' })
             Recommended = $false
         }
     })
     $store = @()
     try {
         $store = @(Get-AppxPackage -ErrorAction Stop | Where-Object { -not $_.IsFramework -and -not $_.IsResourcePackage } | ForEach-Object {
-            $protected = [bool]($_.Name -match $script:ProtectedAppPattern)
+            $protected = [bool]($_.Name -match $script:ProtectedAppPattern -or $_.Name -match $script:GameStoreAppPattern)
             [pscustomobject]@{
                 Id = ('store-app:' + $_.PackageFullName); Name = $_.Name; Title = $(if ($_.PackageFamilyName) { ($_.PackageFamilyName -split '_')[0] } else { $_.Name })
                 Publisher = [string]$_.Publisher; Version = [string]$_.Version; SizeBytes = [int64]0; SizeKnown = $false
                 Source = 'Microsoft Store app'; Kind = 'Store'; Key = $_.PackageFullName; Hive = 'HKCU'; Command = ''
                 CanUninstall = -not $protected; Protected = $protected
-                Description = $(if ($protected) { 'Part of Windows or an app runtime. Quietpane will not remove it.' } else { 'Microsoft Store app. Windows does not report its installed size here.' })
+                Description = $(if ($_.Name -match $script:GameStoreAppPattern) { 'Part of Xbox and Microsoft Store games. Quietpane will not remove it here.' } elseif ($protected) { 'Part of Windows or an app runtime. Quietpane will not remove it.' } else { 'Microsoft Store app. Windows does not report its installed size here.' })
                 Recommended = $false
             }
         })
@@ -7386,6 +7393,11 @@ function Invoke-QpRegisteredUninstall {
         if (-not $now -or $now.Uninstall -cne $t.Uninstall) {
             Write-QpLog "$($t.Name) changed since Quietpane looked, so it was left alone. Look again and try once more." 'WARN'
             [void](New-QpOutcome 'Refused' "uninstalling $($t.Name)" 'its uninstaller changed since it was checked')
+            continue
+        }
+        if ([string]$now.Uninstall -match $script:UriUninstallPattern -or [string]$t.Name -match $script:GameClientPattern) {
+            Write-QpLog "$($t.Name) is removed from its own launcher (Steam, Epic Games, Xbox...), so Quietpane left it alone." 'WARN'
+            [void](New-QpOutcome 'Refused' "uninstalling $($t.Name)" 'it is removed from its own game launcher')
             continue
         }
         if ($Preview) { Write-QpLog "Would run the registered uninstaller for $($t.Name)." 'PREVIEW'; continue }
