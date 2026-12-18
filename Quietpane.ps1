@@ -1070,6 +1070,14 @@ function Set-NavOpen([bool]$Open) {
     }
 }
 
+# WPF counts the page as part of the pane's icon strip (the page belongs to the same tab control), so
+# IsMouseOver is true over the whole page. Ask where the pointer really is instead.
+function Test-NavPointer {
+    $icons = $script:NavPane.Child
+    $p = [System.Windows.Input.Mouse]::GetPosition($icons)
+    return ($p.X -ge 0 -and $p.Y -ge 0 -and $p.X -le $icons.ActualWidth -and $p.Y -le $icons.ActualHeight)
+}
+
 function Initialize-NavPane {
     [void]$ui.Tabs.ApplyTemplate()
     $script:NavPane = $ui.Tabs.Template.FindName('NavPane', $ui.Tabs)
@@ -1077,13 +1085,13 @@ function Initialize-NavPane {
     # Only the icons open it, and only the icons and names keep it open: the empty strip below them and the
     # page never do. The pointer leaving the icons and names closes it straight away.
     $icons = $script:NavPane.Child
-    $script:NavTimer.Add_Tick({ $script:NavTimer.Stop(); if ($script:NavPane.Child.IsMouseOver) { Set-NavOpen $true } })
+    $script:NavTimer.Add_Tick({ $script:NavTimer.Stop(); if ((Test-NavPointer)) { Set-NavOpen $true } })
     $icons.Add_MouseEnter({ $script:NavTimer.Start() })
     $icons.Add_MouseLeave({ $script:NavTimer.Stop(); Set-NavOpen $false })
     # Whatever opened it, moving the pointer anywhere but the icons and names closes it, so it can never be
     # left open under a pointer that is over the page.
     $window.Add_PreviewMouseMove({
-        if ($script:NavOpen -and -not $script:NavPane.Child.IsMouseOver) { $script:NavTimer.Stop(); Set-NavOpen $false }
+        if ($script:NavOpen -and -not (Test-NavPointer)) { $script:NavTimer.Stop(); Set-NavOpen $false }
     })
     # Open for the keyboard only when Tab or an arrow key moves into it: a click on a page, or Windows giving
     # the focus back when the window is switched to, also moves the focus here, and neither may open it.
@@ -1094,7 +1102,7 @@ function Initialize-NavPane {
             $moved = $kb::IsKeyDown('Tab') -or $kb::IsKeyDown('Up') -or $kb::IsKeyDown('Down') -or $kb::IsKeyDown('Left') -or $kb::IsKeyDown('Right')
             $alt = ($kb::Modifiers -band [System.Windows.Input.ModifierKeys]::Alt) -ne 0
             if ($moved -and -not $alt -and $script:NavPane.IsKeyboardFocusWithin) { Set-NavOpen $true }
-        } elseif (-not $script:NavPane.Child.IsMouseOver) { Set-NavOpen $false }
+        } elseif (-not (Test-NavPointer)) { Set-NavOpen $false }
     })
     Set-NavOpen $false
 }
