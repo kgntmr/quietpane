@@ -20,43 +20,58 @@
 </p>
 
 > [!NOTE]
-> Quietpane changes Windows settings and can remove apps and files. You can undo most changes from the **Undo** page, but it's still good to back up anything important. It's free and comes with no warranty ([Terms](TERMS.md)). No data loss has been [reported](https://github.com/kgntmr/quietpane/issues) so far.
+> Quietpane changes Windows settings and can remove apps and files. Most changes can be undone on the **Undo** page, but back up anything important. It's free, with no warranty ([Terms](TERMS.md)). No data loss has been [reported](https://github.com/kgntmr/quietpane/issues) so far.
 
 ## Get started
 
 1. **[Download](https://github.com/kgntmr/quietpane/releases/latest/download/Quietpane.zip)** and unzip it (right-click &rarr; **Extract All**).
-2. Double-click **Start Quietpane**. *(Windows blocked it? Use **Start Quietpane (no cmd)** instead.)*
+2. Double-click **Start Quietpane**.
 3. Press **Quiet my PC now** - or tick what you want on any page and press **Apply**.
 
-> [!IMPORTANT]
-> ### A black Command Prompt window may flash up for a second. Don't worry - that's normal.
-> It is only the launcher starting Quietpane. It closes by itself, and then Quietpane's own window opens. Nothing is wrong, and nothing is being changed yet.
-
-Quietpane isn't digitally signed, so Windows asks first: **More info &rarr; Run anyway**. It asks for admin rights only when a change needs them, and shows a shield on those buttons.
+Quietpane isn't signed, so Windows asks first: **More info &rarr; Run anyway**. A black Command Prompt window may flash for a second. That's normal. Admin rights are asked for only when a change needs them (those buttons show a shield).
 
 ### Windows says it's blocked, or nothing opens?
-Quietpane changes Windows settings: privacy options, pre-installed apps, startup programs and look-and-feel. The **Start Quietpane** launcher opens a Command Prompt (`cmd.exe`) first, and **Smart App Control** (a Windows 11 protection) can block that step. Windows' own log shows it stopping `cmd.exe`, so Quietpane never gets to start. It is not a judgement of what Quietpane does.
+**Smart App Control** (Windows 11) can block the Command Prompt that **Start Quietpane** opens, so nothing starts. It is not a judgement of what Quietpane does. Follow the chart, and click a link to jump to that fix.
 
-**Step 1 - try the other starter.** In the same folder, double-click **Start Quietpane (no cmd)**. It starts Quietpane without opening a Command Prompt, which is the step Smart App Control blocks. If it says it can't find its files, unzip the download first (right-click &rarr; **Extract All**) and start it from inside the Quietpane folder.
+```mermaid
+flowchart TD
+    A([Double-click Start Quietpane]) --> B{What happens?}
+    B -->|Quietpane opens| OK([Done: press Quiet my PC now])
+    B -->|"Blue box: Windows protected your PC"| W["More info, then Run anyway"]
+    B -->|Blocked, or nothing opens| F1["Fix 1: Start Quietpane (no cmd)"]
+    F1 -->|Still blocked| F2["Fix 2: PowerShell command"]
+    F2 -->|Still blocked| F3["Fix 3: one-line download"]
+    F3 -->|Still blocked| L["Last resort: Smart App Control off"]
+```
 
-**Step 2 - still blocked?** Open **PowerShell** and run this, replacing the path in quotes with where you unzipped Quietpane:
+Whichever fix opens Quietpane, you're done.
+
+**Jump to:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
+
+Fixes 1-3 may not work on every PC: Smart App Control can also restrict unsigned PowerShell scripts.
+
+### Fix 1: other starter
+In the same folder, double-click **Start Quietpane (no cmd)**. It never opens a Command Prompt. If it says it can't find its files, unzip the download first and start it from inside the Quietpane folder.
+
+### Fix 2: PowerShell command
+Open **PowerShell** and run this, replacing the path in quotes with where you unzipped Quietpane:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\PATH\TO\Quietpane\App files - no need to open\Quietpane.ps1"
 ```
 
-This also skips the launcher and `cmd.exe`. Neither way is guaranteed on every PC: Smart App Control can also restrict unsigned PowerShell scripts.
-
-**Step 3 - download and start in one go.** In PowerShell, paste this single line. It downloads Quietpane from GitHub, checks it against its published checksum, unzips it into your Downloads folder and starts it:
+### Fix 3: one-line download
+Paste this one line into PowerShell. It downloads Quietpane, checks its checksum, unzips it into Downloads and starts it:
 
 ```powershell
 $ProgressPreference='SilentlyContinue'; $u='https://github.com/kgntmr/quietpane/releases/latest/download'; $d="$env:USERPROFILE\Downloads"; iwr "$u/Quietpane.zip" -OutFile "$d\Quietpane.zip"; iwr "$u/Quietpane.zip.sha256" -OutFile "$d\Quietpane.zip.sha256"; if ((Get-FileHash "$d\Quietpane.zip").Hash -ne (Get-Content "$d\Quietpane.zip.sha256" -Raw).Split(' ')[0]) { throw 'Checksum does not match - not starting it.' }; Expand-Archive "$d\Quietpane.zip" $d -Force; powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "$d\Quietpane\App files - no need to open\Quietpane.ps1"
 ```
 
 > [!NOTE]
-> This line uses your internet connection once, to download the app. Quietpane itself still never connects to the internet. It may not get past Smart App Control either, and, like any command you paste, it runs without you reading the code first, so only use it if you trust this page.
+> This uses your internet connection once, to download the app. Quietpane itself still never connects to the internet. Like any pasted command, it runs without you reading it first, so only use it if you trust this page.
 
-**Last resort - turn Smart App Control off:** open **Windows Security** &rarr; **App & browser control** &rarr; **Smart App Control settings** &rarr; choose **Off**. Be aware that Windows will not let you turn it back on later without resetting the PC, so only do this if you are comfortable with that.
+### Last resort: Smart App Control off
+Open **Windows Security** &rarr; **App & browser control** &rarr; **Smart App Control settings** &rarr; **Off**. Windows can't turn it back on without resetting the PC, so only do this if you're comfortable with that.
 
 ## What it does
 
@@ -73,7 +88,7 @@ It never turns off Defender, SmartScreen, the firewall or Windows Update, collec
 
 ## Check it with an AI
 
-Don't take our word for it. Copy everything in the box below (use the copy button at its top right), paste it into ChatGPT, Claude or Gemini, and send it. Use a version that can open web links.
+Don't take our word for it. Copy the box below, paste it into ChatGPT, Claude or Gemini (a version that can open web links) and send it.
 
 ```text
 You are a careful, independent security reviewer. Review the open-source Windows tool Quietpane at https://github.com/kgntmr/quietpane and tell me whether it is safe for me to run on my PC.
@@ -103,7 +118,8 @@ Reply in this format:
 5. A plain summary in at most five lines for someone who is not technical.
 ```
 
-An AI can be wrong, so treat its answer as a second opinion. The code is open for you to read as well.
+An AI can be wrong, so treat its answer as a second opinion. The code is open for you to read too.
+
 ## A look around
 
 <p align="center">
@@ -120,7 +136,7 @@ Debloat lists based on [Win11Debloat](https://github.com/Raphire/Win11Debloat) b
 
 ## Code Signing Policy
 
-Releases are **not signed**, and there are no plans to sign them, so Windows shows "Unknown publisher". Quietpane is open source: every line is in this repository for anyone to read and check. Only files on this repository's [Releases](https://github.com/kgntmr/quietpane/releases) page are official. Releases are built from their version tag by GitHub Actions, with a SHA256 file and a provenance record; publishing stays a human decision.
+Releases are **not signed** (and won't be), so Windows shows "Unknown publisher". Every line is open to read. Only files on the [Releases](https://github.com/kgntmr/quietpane/releases) page are official: they're built from the version tag by GitHub Actions, with a SHA256 file and a provenance record, and a human decides when to publish.
 
 | Role | Members |
 |---|---|
