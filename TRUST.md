@@ -17,7 +17,7 @@ Quietpane:
 - shows changes before making them;
 - keeps restore points for changes that can be undone;
 - labels the few actions that cannot be undone;
-- ships as readable PowerShell and source C# - no `.exe` or precompiled binary;
+- ships as readable PowerShell and source C# - no `.exe` or precompiled program. The release build adds one shortcut file (`Start Quietpane (no cmd).lnk`), made by `tools/build-release.ps1`;
 - leaves Defender, SmartScreen, the firewall and Windows Update enabled. If you ask, it can make Windows Update wait for new features, or not restart by itself while you're signed in.
 
 It can ask Microsoft Defender to scan or remove one of Defender's own detections, but only when you choose that action.
@@ -122,7 +122,7 @@ Real-PC checks are still outstanding for:
 
 Quietpane is **not digitally signed**, and there are no plans to sign it.
 
-Windows can therefore show **Unknown publisher**, and Smart App Control can block the launcher on PCs that have it turned on. The project has decided not to sign it. Quietpane is open source, so anyone can read the code, and each release comes with a SHA256 file and a provenance record you can check.
+Windows can therefore show **Unknown publisher**, and Smart App Control can block the launcher on PCs that have it turned on. Releases after v3.0.4 add a second starter, `Start Quietpane (no cmd)`, that skips the Command Prompt. It has not yet been checked on a real PC with Smart App Control on, so it may not help on every PC. The project has decided not to sign it. Quietpane is open source, so anyone can read the code, and each release comes with a SHA256 file and a provenance record you can check.
 
 Do not turn off SmartScreen or antivirus protection just to run Quietpane. Turning off Smart App Control is a last resort, explained in the README, and is your own choice to make.
 
