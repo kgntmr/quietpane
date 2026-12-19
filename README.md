@@ -24,54 +24,80 @@
 
 ## Get started
 
-1. **[Download](https://github.com/kgntmr/quietpane/releases/latest/download/Quietpane.zip)** and unzip it (right-click &rarr; **Extract All**).
-2. Double-click **Start Quietpane**.
-3. Press **Quiet my PC now** - or tick what you want on any page and press **Apply**.
+<table align="center">
+  <tr>
+    <td align="center" width="33%"><h3>1</h3><b>Download</b><br>Get the <a href="https://github.com/kgntmr/quietpane/releases/latest/download/Quietpane.zip">ZIP file</a>, then right-click it &rarr; <b>Extract All</b>.</td>
+    <td align="center" width="33%"><h3>2</h3><b>Open</b><br>Double-click <b>Start Quietpane</b> inside the new folder.</td>
+    <td align="center" width="33%"><h3>3</h3><b>Press one button</b><br><b>Quiet my PC now</b>, or tick what you want and press <b>Apply</b>.</td>
+  </tr>
+</table>
 
-Quietpane isn't signed, so Windows asks first: **More info &rarr; Run anyway**. A black Command Prompt window may flash for a second. That's normal. Admin rights are asked for only when a change needs them (those buttons show a shield).
+**Good to know**
+- Windows may say the app is unsigned. Click **More info &rarr; Run anyway**.
+- A black window may flash for a second. That's normal, and nothing has changed yet.
+- A shield on a button means Windows will ask for permission before that change.
 
 ### Windows says it's blocked, or nothing opens?
-**Smart App Control** (Windows 11) can block the Command Prompt that **Start Quietpane** opens, so nothing starts. It is not a judgement of what Quietpane does. Follow the chart, and click a link to jump to that fix.
+This is **Smart App Control**, a Windows 11 safety feature. It sometimes stops the small starter file, because the app isn't signed. It does **not** mean Quietpane is unsafe.
+
+Start at the top and follow the arrows. Everything is free, and every fix is safe to try.
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Segoe UI, Arial, sans-serif", "fontSize": "15px", "lineColor": "#6B7280", "edgeLabelBackground": "#FFFFFF", "tertiaryColor": "#FFFFFF"}}}%%
 flowchart TD
-    A([Double-click Start Quietpane]) --> B{What happens?}
-    B -->|Quietpane opens| OK([Done: press Quiet my PC now])
-    B -->|"Blue box: Windows protected your PC"| W["More info, then Run anyway"]
-    B -->|Blocked, or nothing opens| F1["Fix 1: Start Quietpane (no cmd)"]
-    F1 -->|Still blocked| F2["Fix 2: PowerShell command"]
-    F2 -->|Still blocked| F3["Fix 3: one-line download"]
-    F3 -->|Still blocked| L["Last resort: Smart App Control off"]
+    S(["<b>START</b><br>Double-click Start Quietpane"]):::go --> Q{"Did Quietpane open?"}:::ask
+    Q -->|Yes| D0(["<b>You're done</b><br>Press Quiet my PC now"]):::done
+    Q -->|"A blue box popped up"| W["Click <b>More info</b>,<br>then <b>Run anyway</b>"]:::step --> D0
+    Q -->|"No. Blocked, or nothing happened"| F1["<b>Fix 1</b><br>Double-click<br>Start Quietpane (no cmd)"]:::step
+    F1 --> Q1{"Did it open?"}:::ask
+    Q1 -->|Yes| D1(["<b>You're done</b>"]):::done
+    Q1 -->|No| F2["<b>Fix 2</b><br>Run the PowerShell command"]:::step
+    F2 --> Q2{"Did it open?"}:::ask
+    Q2 -->|Yes| D2(["<b>You're done</b>"]):::done
+    Q2 -->|No| F3["<b>Fix 3</b><br>Paste the one-line download"]:::step
+    F3 --> Q3{"Did it open?"}:::ask
+    Q3 -->|Yes| D3(["<b>You're done</b>"]):::done
+    Q3 -->|No| L["<b>Last resort</b><br>Turn Smart App Control off"]:::last
+
+    classDef go fill:#0078D4,stroke:#005A9E,color:#FFFFFF,stroke-width:2px
+    classDef ask fill:#F3F4F6,stroke:#9CA3AF,color:#111827,stroke-width:1.5px
+    classDef step fill:#E6F2FB,stroke:#0078D4,color:#0B3558,stroke-width:1.5px
+    classDef done fill:#3CC6A5,stroke:#1F8F76,color:#06362B,stroke-width:2px
+    classDef last fill:#FFF4E5,stroke:#E08A00,color:#5A3300,stroke-width:2px
 ```
 
-Whichever fix opens Quietpane, you're done.
+**Jump straight to a fix:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
 
-**Jump to:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
-
-Fixes 1-3 may not work on every PC: Smart App Control can also restrict unsigned PowerShell scripts.
+> [!NOTE]
+> Fixes 1-3 may not work on every PC. Smart App Control can also block unsigned PowerShell scripts.
 
 ### Fix 1: other starter
-In the same folder, double-click **Start Quietpane (no cmd)**. It never opens a Command Prompt. If it says it can't find its files, unzip the download first and start it from inside the Quietpane folder.
+In the same folder, double-click **Start Quietpane (no cmd)**. It starts Quietpane without the black window that Smart App Control blocks.
+
+If it says it can't find its files, you haven't unzipped yet. Right-click the ZIP &rarr; **Extract All**, then try again from inside the new folder.
 
 ### Fix 2: PowerShell command
-Open **PowerShell** and run this, replacing the path in quotes with where you unzipped Quietpane:
+Open **PowerShell** (search for it in the Start menu), paste this, and press Enter. First replace the path in quotes with the folder you unzipped Quietpane into:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\PATH\TO\Quietpane\App files - no need to open\Quietpane.ps1"
 ```
 
 ### Fix 3: one-line download
-Paste this one line into PowerShell. It downloads Quietpane, checks its checksum, unzips it into Downloads and starts it:
+Paste this one line into PowerShell and press Enter. It downloads Quietpane, checks that the file is genuine, unzips it into your Downloads folder and starts it:
 
 ```powershell
 $ProgressPreference='SilentlyContinue'; $u='https://github.com/kgntmr/quietpane/releases/latest/download'; $d="$env:USERPROFILE\Downloads"; iwr "$u/Quietpane.zip" -OutFile "$d\Quietpane.zip"; iwr "$u/Quietpane.zip.sha256" -OutFile "$d\Quietpane.zip.sha256"; if ((Get-FileHash "$d\Quietpane.zip").Hash -ne (Get-Content "$d\Quietpane.zip.sha256" -Raw).Split(' ')[0]) { throw 'Checksum does not match - not starting it.' }; Expand-Archive "$d\Quietpane.zip" $d -Force; powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "$d\Quietpane\App files - no need to open\Quietpane.ps1"
 ```
 
 > [!NOTE]
-> This uses your internet connection once, to download the app. Quietpane itself still never connects to the internet. Like any pasted command, it runs without you reading it first, so only use it if you trust this page.
+> This line uses the internet once, to download the app. Quietpane itself still never goes online. Like any command you paste, it runs without you reading it first, so only use it if you trust this page.
 
 ### Last resort: Smart App Control off
-Open **Windows Security** &rarr; **App & browser control** &rarr; **Smart App Control settings** &rarr; **Off**. Windows can't turn it back on without resetting the PC, so only do this if you're comfortable with that.
+Open **Windows Security** &rarr; **App & browser control** &rarr; **Smart App Control settings** &rarr; **Off**.
+
+> [!WARNING]
+> Windows can't turn Smart App Control back on without resetting the PC. Only do this if you're comfortable with that.
 
 ## What it does
 
