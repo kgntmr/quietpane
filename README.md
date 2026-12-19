@@ -29,7 +29,7 @@
 </table>
 
 **Important to know**
-- This is **Smart App Control**, a Windows 11 safety feature. It sometimes stops the small starter file, because the app isn't signed. It does **not** mean Quietpane is unsafe.
+- This is **Smart App Control**, a Windows 11 safety feature. It sometimes stops the small starter file from running, because the app isn't signed. It does **not** mean Quietpane is unsafe.
 - A black window may flash for a second. That's normal, and nothing has changed yet.
 - A shield on a button means Windows will ask for permission before that change.
 
@@ -42,7 +42,7 @@
 **Jump straight to a fix:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
 
 > [!NOTE]
-> Fixes 1-3 may not work on every PC. Smart App Control can also block unsigned PowerShell scripts.
+> Fixes 1-3 may not work on every PC. Smart App Control may also block unsigned PowerShell scripts.
 
 ### Fix 1: other starter
 In the same folder, double-click **Start Quietpane (no cmd)**. It starts Quietpane without the black window that Smart App Control blocks.
