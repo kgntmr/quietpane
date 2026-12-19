@@ -36,10 +36,10 @@
 ### Windows says it's blocked, or nothing opens?
 This is **Smart App Control**, a Windows 11 safety feature. It sometimes stops the small starter file, because the app isn't signed. It does **not** mean Quietpane is unsafe.
 
-Start at the top of the chart and follow the arrows. Everything is free, and every fix is safe to try.
+Start at the top of the picture and follow the steps down. Everything is free, and every fix is safe to try.
 
 <p align="center">
-  <img src="docs/images/fix-flowchart.png" width="460" alt="Flowchart. Start: double-click Start Quietpane. If Quietpane opens, you're done: press Quiet my PC now. If a blue box pops up, click More info, then Run anyway. If it is blocked or nothing happens, try Fix 1 (Start Quietpane no cmd), then Fix 2 (PowerShell command), then Fix 3 (one-line download). If none of them open it, the last resort is turning Smart App Control off.">
+  <img src="docs/images/fix-flowchart.png" width="560" alt="Step-by-step guide. Start: double-click Start Quietpane. If a blue box appears, click More info, then Run anyway. If Quietpane opens, you are done: press Quiet my PC now. If it is blocked or nothing happens, try Fix 1: double-click Start Quietpane (no cmd). Still blocked? Fix 2: run the PowerShell command. Still blocked? Fix 3: paste the one-line download. Last resort: turn Smart App Control off.">
 </p>
 
 **Jump straight to a fix:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
