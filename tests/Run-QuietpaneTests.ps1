@@ -2354,7 +2354,7 @@ Test-Case 'every launcher explains a PC that only runs signed apps, instead of f
     @($files | Where-Object {
         $c = Get-Content (Join-Path $root $_) -Raw
         $c -match '\$ExecutionContext\.SessionState\.LanguageMode' -and $c -match 'if /i not "%QPMODE%"=="FullLanguage" goto restricted' -and
-            $c -match "don't switch Smart App Control off" -and $c -match ':restricted'
+            $c -match 'Turning Smart App Control off is a last resort' -and $c -notmatch 'signed version|no plans to sign|certificate' -and $c -match ':restricted'
     }).Count -eq 4
 }
 Test-Case 'Start Quietpane says why when the app fails before its window appears, instead of vanishing' {

@@ -24,10 +24,9 @@ echo   Quietpane can't start on this PC yet.
 echo.
 echo   Windows here only runs apps that carry a digital signature. That is usually
 echo   Smart App Control in Windows 11, or the rules on a work or school PC.
-echo   Quietpane isn't digitally signed, and there are no plans to sign it.
 echo.
-echo   Please don't switch Smart App Control off to run it: on many PCs, once
-echo   it is off, Windows can't switch it back on without a reset.
+echo   Turning Smart App Control off is a last resort: on many PCs, Windows
+echo   can't switch it back on without a reset.
 echo.
 echo   Help and other ways to start it: github.com/kgntmr/quietpane
 echo.
