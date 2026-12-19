@@ -26,17 +26,17 @@ It can ask Microsoft Defender to scan or remove one of Defender's own detections
 
 ## The current download
 
-The current public release is **Quietpane v3.0.4**, published on 18 December 2026.
+The current public release is **Quietpane v3.0.5**, published on 19 December 2026.
 
 Source commit:
 
-`7a155f1165241a3dd3d20f2be8554e8d4ef3de36`
+`b97fe6a592e73b2b52bef1c9c80243272bb5dc52`
 
 SHA256 of the published `Quietpane.zip`:
 
-`D1E0A0C63F5A63E886BD650215D364B0D6AD6751355D476DD93E9118B9CB21A2`
+`F1A22C68B699B4E443DB4C39CBCB6C23E281D21A5C3D521201566AABC3FCCD43`
 
-It was built from its version tag by GitHub Actions ([the run](https://github.com/kgntmr/quietpane/actions/runs/50251623585)), and its `PROVENANCE.txt` on the release page records the same commit and hash.
+It was built from its version tag by GitHub Actions ([the run](https://github.com/kgntmr/quietpane/actions/runs/50520343649)), and its `PROVENANCE.txt` on the release page records the same commit and hash.
 
 You can compare that hash with the ZIP you downloaded. [SECURITY.md](SECURITY.md#check-that-your-download-is-genuine) explains how.
 
@@ -122,13 +122,13 @@ Real-PC checks are still outstanding for:
 
 Quietpane is **not digitally signed**, and there are no plans to sign it.
 
-Windows can therefore show **Unknown publisher**, and Smart App Control can block the launcher on PCs that have it turned on. Releases after v3.0.4 add a second starter, `Start Quietpane (no cmd)`, that skips the Command Prompt. It has not yet been checked on a real PC with Smart App Control on, so it may not help on every PC. The project has decided not to sign it. Quietpane is open source, so anyone can read the code, and each release comes with a SHA256 file and a provenance record you can check.
+Windows can therefore show **Unknown publisher**, and Smart App Control can block the launcher on PCs that have it turned on. Releases from v3.0.5 add a second starter, `Start Quietpane (no cmd)`, that skips the Command Prompt. It has not yet been checked on a real PC with Smart App Control on, so it may not help on every PC. The project has decided not to sign it. Quietpane is open source, so anyone can read the code, and each release comes with a SHA256 file and a provenance record you can check.
 
 Do not turn off SmartScreen or antivirus protection just to run Quietpane. Turning off Smart App Control is a last resort, explained in the README, and is your own choice to make.
 
 ### The release ZIP
 
-Releases are now built by GitHub Actions from their version tag (v3.0.4 was) after the Windows checks pass. The workflow attaches the deterministic ZIP, its checksum and a provenance record to a draft release, and publishing it stays a human decision.
+Releases are now built by GitHub Actions from their version tag (v3.0.5 was) after the Windows checks pass. The workflow attaches the deterministic ZIP, its checksum and a provenance record to a draft release, and publishing it stays a human decision.
 
 The older v2.1.0 ZIP was built on the maintainer's PC and uploaded manually, and is not byte-for-byte reproducible from a fresh checkout because that build kept source timestamps in the archive. The current build script fixes entry order and metadata and checks that timestamps make no difference.
 
