@@ -2366,6 +2366,12 @@ Test-Case 'Start Quietpane says why when the app fails before its window appears
             $c -match 'set "QPSCRIPT=' -and $c -notmatch '-WindowStyle Hidden -File'
     }).Count -eq 2
 }
+Test-Case 'the release makes a shortcut that starts the app without cmd.exe, and the docs point to it' {
+    $b = Get-Content (Join-Path $root 'tools\build-release.ps1') -Raw
+    $r = Get-Content (Join-Path $root 'README.md') -Raw
+    $b -match "Start Quietpane \(no cmd\)\.lnk" -and $b -match 'CreateShortcut' -and $b -match 'WindowsPowerShell\\v1\.0\\powershell\.exe' -and
+        $r -match 'Start Quietpane \(no cmd\)'
+}
 Test-Case 'the window is built on a PC that writes numbers with a decimal comma (German, Turkish)' {
     # '0,4,0,6' margins were once read in the PC's own number format, and the window could not be built at all.
     $src = Get-Content (Join-Path $root 'Quietpane.ps1') -Raw
