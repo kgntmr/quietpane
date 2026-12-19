@@ -43,11 +43,13 @@ This is **Smart App Control**, a Windows 11 safety feature. It sometimes stops t
 Start at the top and follow the arrows. Everything is free, and every fix is safe to try.
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Segoe UI, Arial, sans-serif", "fontSize": "15px", "lineColor": "#6B7280", "edgeLabelBackground": "#FFFFFF", "tertiaryColor": "#FFFFFF"}}}%%
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Segoe UI, Arial, sans-serif", "fontSize": "15px", "lineColor": "#8C9694", "edgeLabelBackground": "#202020", "textColor": "#CFCFCF", "primaryTextColor": "#CFCFCF", "secondaryTextColor": "#CFCFCF", "tertiaryTextColor": "#CFCFCF"}}}%%
 flowchart TD
+  subgraph W[" "]
+    direction TD
     S(["<b>START</b><br>Double-click Start Quietpane"]):::go --> Q{"Did Quietpane open?"}:::ask
     Q -->|Yes| D0(["<b>You're done</b><br>Press Quiet my PC now"]):::done
-    Q -->|"A blue box popped up"| W["Click <b>More info</b>,<br>then <b>Run anyway</b>"]:::step --> D0
+    Q -->|"A blue box popped up"| WB["Click <b>More info</b>,<br>then <b>Run anyway</b>"]:::step --> D0
     Q -->|"No. Blocked, or nothing happened"| F1["<b>Fix 1</b><br>Double-click<br>Start Quietpane (no cmd)"]:::step
     F1 --> Q1{"Did it open?"}:::ask
     Q1 -->|Yes| D1(["<b>You're done</b>"]):::done
@@ -58,12 +60,14 @@ flowchart TD
     F3 --> Q3{"Did it open?"}:::ask
     Q3 -->|Yes| D3(["<b>You're done</b>"]):::done
     Q3 -->|No| L["<b>Last resort</b><br>Turn Smart App Control off"]:::last
+  end
 
-    classDef go fill:#0078D4,stroke:#005A9E,color:#FFFFFF,stroke-width:2px
-    classDef ask fill:#F3F4F6,stroke:#9CA3AF,color:#111827,stroke-width:1.5px
-    classDef step fill:#E6F2FB,stroke:#0078D4,color:#0B3558,stroke-width:1.5px
-    classDef done fill:#3CC6A5,stroke:#1F8F76,color:#06362B,stroke-width:2px
-    classDef last fill:#FFF4E5,stroke:#E08A00,color:#5A3300,stroke-width:2px
+  classDef go fill:#3DC2A5,stroke:#3DC2A5,color:#0F1B1C,stroke-width:2px
+  classDef ask fill:#2B2B2B,stroke:#8C9694,color:#FFFFFF,stroke-width:1.5px
+  classDef step fill:#2B2B2B,stroke:#3D3D3D,color:#FFFFFF,stroke-width:1.5px
+  classDef done fill:#133A33,stroke:#3DC2A5,color:#3DC2A5,stroke-width:2px
+  classDef last fill:#2E2710,stroke:#E8B04A,color:#F2C26B,stroke-width:2px
+  style W fill:#202020,stroke:#3B3B3B,stroke-width:1.5px,color:#CFCFCF
 ```
 
 **Jump straight to a fix:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
