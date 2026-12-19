@@ -15,10 +15,6 @@
   <sub>One small ZIP &middot; no installer &middot; no <code>.exe</code></sub>
 </p>
 
-<p align="center">
-  <img src="docs/images/dark-home.png" width="860" alt="Quietpane Home in dark mode: four cards for tracking, apps, space and adware, and the buttons Quiet my PC now, Check for adware and Debloat your Windows">
-</p>
-
 > [!NOTE]
 > Quietpane changes Windows settings and can remove apps and files. Most changes can be undone on the **Undo** page, but back up anything important. It's free, with no warranty ([Terms](TERMS.md)). No data loss has been [reported](https://github.com/kgntmr/quietpane/issues) so far.
 
@@ -173,6 +169,10 @@ Releases are **not signed** (and won't be), so Windows shows "Unknown publisher"
 | Committers, reviewers and approvers | [kgntmr](https://github.com/kgntmr) (KomodoWorks) |
 
 **Privacy:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. Details: [Privacy Policy](PRIVACY.md).
+
+<p align="center">
+  <img src="docs/images/dark-home.png" width="860" alt="Quietpane Home in dark mode: four cards for tracking, apps, space and adware, and the buttons Quiet my PC now, Check for adware and Debloat your Windows">
+</p>
 
 ---
 
