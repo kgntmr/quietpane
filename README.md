@@ -47,6 +47,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\PATH\TO\Quietpane\Ap
 
 This also skips the launcher and `cmd.exe`. Neither way is guaranteed on every PC: Smart App Control can also restrict unsigned PowerShell scripts.
 
+**Step 3 - download and start in one go.** In PowerShell, paste this single line. It downloads Quietpane from GitHub, checks it against its published checksum, unzips it into your Downloads folder and starts it:
+
+```powershell
+$ProgressPreference='SilentlyContinue'; $u='https://github.com/kgntmr/quietpane/releases/latest/download'; $d="$env:USERPROFILE\Downloads"; iwr "$u/Quietpane.zip" -OutFile "$d\Quietpane.zip"; iwr "$u/Quietpane.zip.sha256" -OutFile "$d\Quietpane.zip.sha256"; if ((Get-FileHash "$d\Quietpane.zip").Hash -ne (Get-Content "$d\Quietpane.zip.sha256" -Raw).Split(' ')[0]) { throw 'Checksum does not match - not starting it.' }; Expand-Archive "$d\Quietpane.zip" $d -Force; powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "$d\Quietpane\App files - no need to open\Quietpane.ps1"
+```
+
+> [!NOTE]
+> This line uses your internet connection once, to download the app. Quietpane itself still never connects to the internet. It may not get past Smart App Control either, and, like any command you paste, it runs without you reading the code first, so only use it if you trust this page.
+
 **Last resort - turn Smart App Control off:** open **Windows Security** &rarr; **App & browser control** &rarr; **Smart App Control settings** &rarr; choose **Off**. Be aware that Windows will not let you turn it back on later without resetting the PC, so only do this if you are comfortable with that.
 
 ## What it does
