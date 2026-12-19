@@ -39,7 +39,7 @@
   <img src="docs/images/fix-flowchart.png" width="560" alt="Step-by-step guide. Start: double-click Start Quietpane. If a blue box appears, click More info, then Run anyway. If Quietpane opens, you are done: press Quiet my PC now. If it is blocked or nothing happens, try Fix 1: double-click Start Quietpane (no cmd). Still blocked? Fix 2: run the PowerShell command. Still blocked? Fix 3: paste the one-line download. Last resort: turn Smart App Control off.">
 </p>
 
-**Jump straight to a fix:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
+**Jump straight to a fix:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3 (Recommended)](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
 
 > [!NOTE]
 > Fixes 1-3 may not work on every PC. Smart App Control may also block unsigned PowerShell scripts.
@@ -58,7 +58,7 @@ Open **PowerShell** (search for it in the Start menu), paste this, and press Ent
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\PATH\TO\Quietpane\App files - no need to open\Quietpane.ps1"
 ```
 
-### Fix 3: one-line download
+### Fix 3: one-line download (Recommended)
 Paste this one line into PowerShell and press Enter. It downloads Quietpane, checks that the download arrived intact (against the checksum published with it), unzips it into your Downloads folder and starts it:
 
 ```powershell
