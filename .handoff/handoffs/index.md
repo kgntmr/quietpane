@@ -1,0 +1,1 @@
+2026-12-19T12:03:48.263Z | quietpane, smart app control, start quietpane no cmd, build-release, one-liner | Goal: let Quietpane (unsigned Windows debloat tool, PowerShell) start on PCs where Smart App Control blocks cmd.exe laun | 2026-12-19/handoff-2026-12-19T12-03-48-263Z.md
