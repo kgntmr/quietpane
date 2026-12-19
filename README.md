@@ -47,7 +47,7 @@
 ### Fix 1: other starter
 In the same folder, double-click **Start Quietpane (no cmd)**. It starts Quietpane without the black window that Smart App Control blocks.
 
-This file comes with releases after v3.0.4. If your folder doesn't have it, go to Fix 2.
+This file comes with v3.0.5 and later. If your folder doesn't have it, go to Fix 2.
 
 If it says it can't find its files, you haven't unzipped yet. Right-click the ZIP &rarr; **Extract All**, then try again from inside the new folder.
 
