@@ -10,6 +10,10 @@ Developed by KomodoWorks.com  |  free  |  open source  |  collects nothing
    In the new folder, double-click "Start Quietpane".
    You never need to open the "App files" folder.
 
+   Windows blocked it, or nothing opened? Double-click
+   "Start Quietpane (no cmd)" instead. It starts the same app without the
+   Command Prompt that Windows' Smart App Control sometimes blocks.
+
    Quietpane isn't digitally signed yet, so Windows asks a few questions:
    - "Windows protected your PC"          -> "More info", then "Run anyway"
    - "Do you want to run this file?"      -> "Run"

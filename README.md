@@ -25,7 +25,7 @@
 ## Get started
 
 1. **[Download](https://github.com/kgntmr/quietpane/releases/latest/download/Quietpane.zip)** and unzip it (right-click &rarr; **Extract All**).
-2. Double-click **Start Quietpane**.
+2. Double-click **Start Quietpane**. *(Windows blocked it? Use **Start Quietpane (no cmd)** instead.)*
 3. Press **Quiet my PC now** - or tick what you want on any page and press **Apply**.
 
 > [!IMPORTANT]
@@ -37,13 +37,15 @@ Quietpane isn't digitally signed, so Windows asks first: **More info &rarr; Run 
 ### Windows says it's blocked, or nothing opens?
 Quietpane changes Windows settings: privacy options, pre-installed apps, startup programs and look-and-feel. The **Start Quietpane** launcher opens a Command Prompt (`cmd.exe`) first, and **Smart App Control** (a Windows 11 protection) can block that step. Windows' own log shows it stopping `cmd.exe`, so Quietpane never gets to start. It is not a judgement of what Quietpane does.
 
-If that happens, open **PowerShell** and run this, replacing the path in quotes with where you unzipped Quietpane:
+**Step 1 - try the other starter.** In the same folder, double-click **Start Quietpane (no cmd)**. It starts Quietpane without opening a Command Prompt, which is the step Smart App Control blocks. If it says it can't find its files, unzip the download first (right-click &rarr; **Extract All**) and start it from inside the Quietpane folder.
+
+**Step 2 - still blocked?** Open **PowerShell** and run this, replacing the path in quotes with where you unzipped Quietpane:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\PATH\TO\Quietpane\App files - no need to open\Quietpane.ps1"
 ```
 
-This skips the launcher and `cmd.exe`. It may not work on every PC.
+This also skips the launcher and `cmd.exe`. Neither way is guaranteed on every PC: Smart App Control can also restrict unsigned PowerShell scripts.
 
 **Last resort - turn Smart App Control off:** open **Windows Security** &rarr; **App & browser control** &rarr; **Smart App Control settings** &rarr; choose **Off**. Be aware that Windows will not let you turn it back on later without resetting the PC, so only do this if you are comfortable with that.
 

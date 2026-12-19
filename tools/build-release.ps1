@@ -5,6 +5,7 @@
     Layout inside the zip (only four things at the top, so nobody gets lost):
         Quietpane\
             Start Quietpane.cmd
+            Start Quietpane (no cmd).lnk    (same app, started without the Command Prompt)
             Safety scan only.cmd
             HOW TO USE.txt
             App files - no need to open\    (the app, its policies and license - plain text, readable;
@@ -30,6 +31,31 @@ New-Item -ItemType Directory -Force -Path $app | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'release\Start Quietpane.cmd') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'release\Safety scan only.cmd') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'release\HOW TO USE.txt') -Destination $stage
+
+# A shortcut that starts the app from PowerShell directly. Smart App Control can block the Command Prompt
+# (cmd.exe) that Start Quietpane.cmd opens; this one never opens it. "Start in" is left empty on purpose:
+# Windows then uses the folder the shortcut sits in, so the relative path below finds the app wherever the
+# folder was unzipped. If it is started from somewhere else, it says so instead of failing out of sight.
+$startCmd = @'
+$p = 'App files - no need to open\Quietpane.ps1';
+$w = New-Object -ComObject WScript.Shell;
+if (-not (Test-Path -LiteralPath $p)) {
+  [void]$w.Popup('Quietpane could not find its files.' + [char]10 + [char]10 + 'Unzip it first (right-click, Extract All), then start it from inside the Quietpane folder.', 0, 'Quietpane', 16)
+} else {
+  try { & (Resolve-Path -LiteralPath $p).ProviderPath } catch { [void]$w.Popup('Quietpane could not start: ' + $_.Exception.Message, 0, 'Quietpane', 16) }
+}
+'@
+$startCmd = ($startCmd -replace '\s*\r?\n\s*', ' ').Replace('"', '\"')
+$lnkPath = Join-Path $stage 'Start Quietpane (no cmd).lnk'
+$sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnkPath)
+$sc.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$sc.Arguments = '-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -Command "' + $startCmd + '"'
+$sc.Description = 'Start Quietpane without opening a Command Prompt'
+$sc.Save()
+# Zero the header's creation, access and write times and target size, so they cannot vary between builds.
+$lnk = [IO.File]::ReadAllBytes($lnkPath)
+[Array]::Clear($lnk, 28, 28)
+[IO.File]::WriteAllBytes($lnkPath, $lnk)
 
 # App files folder: the program, its own start files and its documents
 foreach ($f in 'Start Quietpane.cmd', 'Safety scan only.cmd', 'Quietpane.ps1', 'README.md', 'TRUST.md', 'PRIVACY.md', 'TERMS.md', 'SECURITY.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md') {
