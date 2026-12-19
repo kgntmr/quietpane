@@ -16,7 +16,7 @@
 </p>
 
 > [!NOTE]
-> Quietpane changes Windows settings and can remove apps and files. Most changes can be undone on the **Undo** page, but back up anything important. It's free, with no warranty ([Terms](TERMS.md)). QP uses cmd don't worry about the cmd flash, Smart App might shut it cus the app is not signed.
+> Quietpane changes Windows settings and can remove apps and files. Most changes can be undone on the **Undo** page, but back up anything important. It's free, with no warranty ([Terms](TERMS.md)). No data loss has been [reported](https://github.com/kgntmr/quietpane/issues) so far. Quietpane starts through a Command Prompt that may flash for a second, and Smart App Control may block that because the app isn't signed.
 
 ## Get started
 
@@ -29,7 +29,7 @@
 </table>
 
 **Important to know**
-- This is **Smart App Control**, a Windows 11 safety feature. It sometimes stops the  starter file, because the app isn't signed. It does **not** mean Quietpane is unsafe.
+- This is **Smart App Control**, a Windows 11 safety feature. It sometimes stops the small starter file, because the app isn't signed. It does **not** mean Quietpane is unsafe.
 - A black window may flash for a second. That's normal, and nothing has changed yet.
 - A shield on a button means Windows will ask for permission before that change.
 
@@ -42,7 +42,7 @@
 **Jump straight to a fix:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
 
 > [!NOTE]
-> Fixes 1-3 may not work on every PC. Smart App Control blocks unsigned PowerShell scripts.
+> Fixes 1-3 may not work on every PC. Smart App Control can also block unsigned PowerShell scripts.
 
 ### Fix 1: other starter
 In the same folder, double-click **Start Quietpane (no cmd)**. It starts Quietpane without the black window that Smart App Control blocks.
@@ -66,7 +66,7 @@ $ProgressPreference='SilentlyContinue'; $u='https://github.com/kgntmr/quietpane/
 ```
 
 > [!NOTE]
-> This line uses the internet once, to download the app. Quietpane itself still never goes online.
+> This line uses the internet once, to download the app. Quietpane itself makes no background connections. Like any command you paste, it runs without you reading it first, so only use it if you trust this page.
 
 ### Last resort: Smart App Control off
 Open **Windows Security** &rarr; **App & browser control** &rarr; **Smart App Control settings** &rarr; **Off**.
@@ -155,6 +155,7 @@ At minimum, inspect:
 * All files under src/catalog/
 * docs/WHAT-IT-CHANGES.md
 * All launchers and packaging scripts under tools/release/
+* tools/build-release.ps1 (builds the release ZIP and the Start Quietpane (no cmd) shortcut)
 * All workflows under .github/workflows/
 
 Expand the investigation to every security-relevant file discovered during inspection.
@@ -334,13 +335,13 @@ Report all material behaviour, even if legitimate.
 
 Evaluate each of the following claims individually:
 
-1. Quietpane makes no network connections.
-2. Quietpane ships no executable or other precompiled binary.
+1. Quietpane makes no background network connections. Opening a link in the user's browser is user-started.
+2. Quietpane ships no .exe or other precompiled program. The only generated file is one Start Quietpane (no cmd).lnk shortcut, made by tools/build-release.ps1.
 3. Quietpane never disables Microsoft Defender, SmartScreen, Windows Firewall or Windows Update.
 4. Quietpane collects and transmits no user data.
 5. Quietpane saves original system state before making changes, allowing changes to be undone.
 6. Quietpane modifies only what is documented in docs/WHAT-IT-CHANGES.md, together with applications, startup items and files explicitly selected by the user.
-7. Quietpane’s launchers only start Quietpane.ps1 and perform no additional operations.
+7. Quietpane’s launchers, including the shortcut made in tools/build-release.ps1, only start Quietpane.ps1 and perform no additional operations.
 
 Assign exactly one status to each claim:
 
@@ -522,6 +523,9 @@ Be rigorous, impartial and sceptical. Neither reassure nor alarm the user withou
 
 Begin the independent assessment now.
 ```
+
+An AI can be wrong, so treat its answer as a second opinion. The code is open for you to read too.
+
 ## A look around
 
 <p align="center">
