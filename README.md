@@ -36,35 +36,11 @@
 ### Windows says it's blocked, or nothing opens?
 This is **Smart App Control**, a Windows 11 safety feature. It sometimes stops the small starter file, because the app isn't signed. It does **not** mean Quietpane is unsafe.
 
-Start at the top and follow the arrows. Everything is free, and every fix is safe to try.
+Start at the top of the chart and follow the arrows. Everything is free, and every fix is safe to try.
 
-```mermaid
-%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Segoe UI, Arial, sans-serif", "fontSize": "15px", "lineColor": "#8C9694", "edgeLabelBackground": "#202020", "textColor": "#CFCFCF", "primaryTextColor": "#CFCFCF", "secondaryTextColor": "#CFCFCF", "tertiaryTextColor": "#CFCFCF"}}}%%
-flowchart TD
-  subgraph W[" "]
-    direction TD
-    S(["<b>START</b><br>Double-click Start Quietpane"]):::go --> Q{"Did Quietpane open?"}:::ask
-    Q -->|Yes| D0(["<b>You're done</b><br>Press Quiet my PC now"]):::done
-    Q -->|"A blue box popped up"| WB["Click <b>More info</b>,<br>then <b>Run anyway</b>"]:::step --> D0
-    Q -->|"No. Blocked, or nothing happened"| F1["<b>Fix 1</b><br>Double-click<br>Start Quietpane (no cmd)"]:::step
-    F1 --> Q1{"Did it open?"}:::ask
-    Q1 -->|Yes| D1(["<b>You're done</b>"]):::done
-    Q1 -->|No| F2["<b>Fix 2</b><br>Run the PowerShell command"]:::step
-    F2 --> Q2{"Did it open?"}:::ask
-    Q2 -->|Yes| D2(["<b>You're done</b>"]):::done
-    Q2 -->|No| F3["<b>Fix 3</b><br>Paste the one-line download"]:::step
-    F3 --> Q3{"Did it open?"}:::ask
-    Q3 -->|Yes| D3(["<b>You're done</b>"]):::done
-    Q3 -->|No| L["<b>Last resort</b><br>Turn Smart App Control off"]:::last
-  end
-
-  classDef go fill:#3DC2A5,stroke:#3DC2A5,color:#0F1B1C,stroke-width:2px
-  classDef ask fill:#2B2B2B,stroke:#8C9694,color:#FFFFFF,stroke-width:1.5px
-  classDef step fill:#2B2B2B,stroke:#3D3D3D,color:#FFFFFF,stroke-width:1.5px
-  classDef done fill:#133A33,stroke:#3DC2A5,color:#3DC2A5,stroke-width:2px
-  classDef last fill:#2E2710,stroke:#E8B04A,color:#F2C26B,stroke-width:2px
-  style W fill:#202020,stroke:#3B3B3B,stroke-width:1.5px,color:#CFCFCF
-```
+<p align="center">
+  <img src="docs/images/fix-flowchart.png" width="460" alt="Flowchart. Start: double-click Start Quietpane. If Quietpane opens, you're done: press Quiet my PC now. If a blue box pops up, click More info, then Run anyway. If it is blocked or nothing happens, try Fix 1 (Start Quietpane no cmd), then Fix 2 (PowerShell command), then Fix 3 (one-line download). If none of them open it, the last resort is turning Smart App Control off.">
+</p>
 
 **Jump straight to a fix:** [Fix 1](#fix-1-other-starter) &middot; [Fix 2](#fix-2-powershell-command) &middot; [Fix 3](#fix-3-one-line-download) &middot; [Last resort](#last-resort-smart-app-control-off)
 
