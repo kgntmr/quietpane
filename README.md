@@ -16,7 +16,7 @@
 </p>
 
 > [!NOTE]
-> Quietpane changes Windows settings and can remove apps and files. Most changes can be undone on the **Undo** page, but back up anything important. It's free, with no warranty ([Terms](TERMS.md)). No data loss has been [reported](https://github.com/kgntmr/quietpane/issues) so far. Quietpane starts through a Command Prompt that may flash for a second, and Smart App Control may block that because the app isn't signed. Windows Defender shows Quietpane as Trojan in some computers. For being sure, there's a prompt in TRUST.md that is ready to paste to check with AI.
+> Quietpane changes Windows settings and can remove apps and files. Most changes can be undone on the **Undo** page, but back up anything important. It's free, with no warranty ([Terms](TERMS.md)). No data loss has been [reported](https://github.com/kgntmr/quietpane/issues) so far. Quietpane starts through a Command Prompt that may flash for a second, and Smart App Control may block that because the app isn't signed. Windows Defender shows Quietpane as Trojan in some computers. For being sure, there's a prompt in [TRUST.md](TRUST.md) that is ready to paste to check with AI.
 
 ## Get started
 
