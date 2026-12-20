@@ -6,7 +6,7 @@
   <a href="https://github.com/kgntmr/quietpane/releases/latest"><img src="https://img.shields.io/github/v/release/kgntmr/quietpane?style=flat-square&label=release&color=0078D4" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/telemetry-none-3CC6A5?style=flat-square" alt="No telemetry">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3CC6A5?style=flat-square" alt="MIT licence"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3CC6A5?style=flat-square" alt="Apache licence"></a>
   <a href="https://github.com/kgntmr/quietpane/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/kgntmr/quietpane/tests.yml?style=flat-square&label=tests" alt="Tests"></a>
 </p>
 
@@ -16,7 +16,7 @@
 </p>
 
 > [!NOTE]
-> Quietpane changes Windows settings and can remove apps and files. Most changes can be undone on the **Undo** page, but back up anything important. It's free, with no warranty ([Terms](TERMS.md)). No data loss has been [reported](https://github.com/kgntmr/quietpane/issues) so far. Quietpane starts through a Command Prompt that may flash for a second, and Smart App Control may block that because the app isn't signed.
+> Quietpane changes Windows settings and can remove apps and files. Most changes can be undone on the **Undo** page, but back up anything important. It's free, with no warranty ([Terms](TERMS.md)). No data loss has been [reported](https://github.com/kgntmr/quietpane/issues) so far. Quietpane starts through a Command Prompt that may flash for a second, and Smart App Control may block that because the app isn't signed. Windows Defender shows Quietpane as Trojan in some computers. For being sure, there's a prompt in TRUST.md that is ready to paste to check with AI.
 
 ## Get started
 
