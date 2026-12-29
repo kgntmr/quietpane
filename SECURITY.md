@@ -81,7 +81,7 @@ Internal engineering reviews of security-sensitive releases, carried out by the 
 | 3.0 | [Quietpane 3.0 Security Addendum](docs/security/audits/2026-12-quietpane-3.0-security-addendum.md): machine-wide settings, another account and new accounts, files of choices | December 2026 |
 
 ## Getting a genuine copy
-- The only official source is **[github.com/kgntmr/quietpane](https://github.com/kgntmr/quietpane)**, published by KomodoWorks ([komodoworks.com](https://www.komodoworks.com)).
+- The only official sources are **[github.com/KomodoWorks/quietpane](https://github.com/KomodoWorks/quietpane)** (downloads) and **[github.com/kgntmr/quietpane](https://github.com/kgntmr/quietpane)** (development and builds), published by KomodoWorks ([komodoworks.com](https://www.komodoworks.com)).
 - Right now Quietpane is **only** distributed as plain-text PowerShell scripts in `Quietpane.zip`. **There is no `.exe` version.** Treat any `.exe`, installer or "cracked/pro" version claiming to be Quietpane as fake. If that ever changes, it will be announced here and in the [Code Signing Policy](README.md#code-signing-policy) first.
 - Quietpane only ever copies itself to one place, `C:\Program Files\Quietpane`, and only when you add shortcuts or switch on "Start Quietpane when I sign in" in Settings. Program Files is used because ordinary programs can't change it, which matters for something that can run with administrator rights. A Quietpane copy anywhere else, or one you never asked for, isn't ours.
 - Because everything is plain text, you can read every line before running it. See [Verify it yourself](docs/GUIDE.md#verify-it-yourself).
@@ -95,7 +95,7 @@ Optional, and takes a minute. Each release lists the **SHA256 checksum** of `Qui
    ```powershell
    Get-FileHash "$HOME\Downloads\Quietpane.zip"
    ```
-3. Compare the **Hash** it shows with the SHA256 on the [release page](https://github.com/kgntmr/quietpane/releases/latest). If they match, your copy is genuine. If they don't, delete it and download it again from the release page.
+3. Compare the **Hash** it shows with the SHA256 on the [release page](https://github.com/KomodoWorks/quietpane/releases/latest). If they match, your copy is genuine. If they don't, delete it and download it again from the release page.
 
 ## Scanning it yourself
 
@@ -120,7 +120,7 @@ Quietpane is **not signed**, it can ask for administrator rights, and it changes
 
 **Check the download first.** Compare its SHA256 with the release page ([how](#check-that-your-download-is-genuine)); if you like, read the code ([Verify it yourself](docs/GUIDE.md#verify-it-yourself)).
 
-**Report a false positive.** Every antivirus has a form for this - search for your antivirus's name and "false positive". Attach `Quietpane.zip` from the [release page](https://github.com/kgntmr/quietpane/releases/latest), say it was flagged wrongly, and link to [the source](https://github.com/kgntmr/quietpane). For Microsoft Defender, use the [Microsoft file submission page](https://www.microsoft.com/en-us/wdsi/filesubmission). It helps us if you [tell us](mailto:info@komodoworks.com) which antivirus it was, and the name it gave.
+**Report a false positive.** Every antivirus has a form for this - search for your antivirus's name and "false positive". Attach `Quietpane.zip` from the [release page](https://github.com/KomodoWorks/quietpane/releases/latest), say it was flagged wrongly, and link to [the source](https://github.com/kgntmr/quietpane). For Microsoft Defender, use the [Microsoft file submission page](https://www.microsoft.com/en-us/wdsi/filesubmission). It helps us if you [tell us](mailto:info@komodoworks.com) which antivirus it was, and the name it gave.
 
 ### For the maintainer, with each release
 
