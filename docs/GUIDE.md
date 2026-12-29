@@ -6,7 +6,7 @@ Everything about Quietpane in one place. The short version is the [README](../RE
 
 ## Get started
 
-1. **[Download Quietpane](https://github.com/kgntmr/quietpane/releases/latest/download/Quietpane.zip)**.
+1. **[Download Quietpane](https://github.com/KomodoWorks/quietpane/releases/latest/download/Quietpane.zip)**.
 2. **Unzip it:** right-click **Quietpane.zip** → **Extract All** → **Extract**. It can't start from inside the ZIP.
 3. In the new folder, double-click **Start Quietpane**, then press **Quiet my PC now**.
 
@@ -171,7 +171,7 @@ Windows Home and Pro can't go below Required. Quietpane disables the Connected U
 That service, task or program isn't on your Windows version, or is already gone.
 
 **Is my download genuine?**
-Only download from this repository's [Releases](https://github.com/kgntmr/quietpane/releases) page, and check the SHA256 printed there against your copy - [how to do that](../SECURITY.md#check-that-your-download-is-genuine). You can also [scan it yourself](../SECURITY.md#scanning-it-yourself) before running it.
+Only download from this repository's [Releases](https://github.com/KomodoWorks/quietpane/releases) page, and check the SHA256 printed there against your copy - [how to do that](../SECURITY.md#check-that-your-download-is-genuine). You can also [scan it yourself](../SECURITY.md#scanning-it-yourself) before running it.
 
 **I moved the Quietpane folder and my shortcut stopped working.**
 Shortcuts made before 1.11.0 opened the folder you unzipped. Double-click **Start Quietpane** in the folder's new place once: it points every Quietpane shortcut, including one pinned to the taskbar, at its own copy in Program Files, so it can't happen again.

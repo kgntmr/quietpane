@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kgntmr/quietpane/releases/latest"><img src="https://img.shields.io/github/v/release/kgntmr/quietpane?style=flat-square&label=release&color=0078D4" alt="Latest release"></a>
+  <a href="https://github.com/KomodoWorks/quietpane/releases/latest"><img src="https://img.shields.io/github/v/release/KomodoWorks/quietpane?style=flat-square&label=release&color=0078D4" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/telemetry-none-3CC6A5?style=flat-square" alt="No telemetry">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3CC6A5?style=flat-square" alt="Apache licence"></a>
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kgntmr/quietpane/releases/latest/download/Quietpane.zip"><img src="docs/images/download.svg" width="300" alt="Download Quietpane"></a><br>
+  <a href="https://github.com/KomodoWorks/quietpane/releases/latest/download/Quietpane.zip"><img src="docs/images/download.svg" width="300" alt="Download Quietpane"></a><br>
   <sub>One small ZIP &middot; no installer &middot; no <code>.exe</code></sub>
 </p>
 
@@ -22,7 +22,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="33%"><h3>1</h3><b>Download</b><br>Get the <a href="https://github.com/kgntmr/quietpane/releases/latest/download/Quietpane.zip">ZIP file</a>, then right-click it &rarr; <b>Extract All</b>.</td>
+    <td align="center" width="33%"><h3>1</h3><b>Download</b><br>Get the <a href="https://github.com/KomodoWorks/quietpane/releases/latest/download/Quietpane.zip">ZIP file</a>, then right-click it &rarr; <b>Extract All</b>.</td>
     <td align="center" width="33%"><h3>2</h3><b>Open</b><br>Double-click <b>Start Quietpane</b> inside the new folder.</td>
     <td align="center" width="33%"><h3>3</h3><b>Press one button</b><br><b>Quiet my PC now</b>, or tick what you want and press <b>Apply</b>.</td>
   </tr>
@@ -62,7 +62,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\PATH\TO\Quietpane\Ap
 Paste this one line into PowerShell and press Enter. It downloads Quietpane, checks that the download arrived intact (against the checksum published with it), unzips it into your Downloads folder and starts it:
 
 ```powershell
-$ProgressPreference='SilentlyContinue'; $u='https://github.com/kgntmr/quietpane/releases/latest/download'; $d="$env:USERPROFILE\Downloads"; iwr "$u/Quietpane.zip" -OutFile "$d\Quietpane.zip"; iwr "$u/Quietpane.zip.sha256" -OutFile "$d\Quietpane.zip.sha256"; if ((Get-FileHash "$d\Quietpane.zip").Hash -ne (Get-Content "$d\Quietpane.zip.sha256" -Raw).Split(' ')[0]) { throw 'Checksum does not match - not starting it.' }; Expand-Archive "$d\Quietpane.zip" $d -Force; powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "$d\Quietpane\App files - no need to open\Quietpane.ps1"
+$ProgressPreference='SilentlyContinue'; $u='https://github.com/KomodoWorks/quietpane/releases/latest/download'; $d="$env:USERPROFILE\Downloads"; iwr "$u/Quietpane.zip" -OutFile "$d\Quietpane.zip"; iwr "$u/Quietpane.zip.sha256" -OutFile "$d\Quietpane.zip.sha256"; if ((Get-FileHash "$d\Quietpane.zip").Hash -ne (Get-Content "$d\Quietpane.zip.sha256" -Raw).Split(' ')[0]) { throw 'Checksum does not match - not starting it.' }; Expand-Archive "$d\Quietpane.zip" $d -Force; powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "$d\Quietpane\App files - no need to open\Quietpane.ps1"
 ```
 
 > [!NOTE]
@@ -107,7 +107,7 @@ Debloat lists based on [Win11Debloat](https://github.com/Raphire/Win11Debloat) b
 
 ## Code Signing Policy
 
-Releases are **not signed** (and won't be), so Windows shows "Unknown publisher". Every line is open to read. Only files on the [Releases](https://github.com/kgntmr/quietpane/releases) page are official: they're built from the version tag by GitHub Actions, with a SHA256 file and a provenance record, and a human decides when to publish.
+Releases are **not signed** (and won't be), so Windows shows "Unknown publisher". Every line is open to read. Only files on the [Releases](https://github.com/KomodoWorks/quietpane/releases) page are official: they're built from the version tag by GitHub Actions, with a SHA256 file and a provenance record, and a human decides when to publish.
 
 | Role | Members |
 |---|---|
